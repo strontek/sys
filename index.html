@@ -753,6 +753,9 @@ input[type="time"].inp{min-width:0}
         <label style="display:flex;align-items:center;gap:6px;font-size:14px">
           <input type="checkbox" id="pm-perm-finance" style="width:16px;height:16px"> 財務專區
         </label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:14px" title="可維護銷貨、採購單、進貨單（含匯出）；不含付款單、傳票、廠商／業主資料。已有財務專區者不需另外勾選">
+          <input type="checkbox" id="pm-perm-docs" style="width:16px;height:16px"> 單據維護
+        </label>
         <label style="display:flex;align-items:center;gap:6px;font-size:14px">
           <input type="checkbox" id="pm-perm-acting" style="width:16px;height:16px"> 代申請
         </label>
@@ -1152,6 +1155,7 @@ input[type="time"].inp{min-width:0}
           <th style="min-width:120px">專案名稱</th>
           <th style="white-space:nowrap">期次</th>
           <th style="white-space:nowrap">實收金額</th>
+          <th style="white-space:nowrap" title="本期設備出貨＋工程完成（未稅）÷ 本期應收未稅">銷貨進度</th>
           <th style="white-space:nowrap;min-width:90px">收款狀態</th>
           <th style="white-space:nowrap">收款日期</th>
           <th style="white-space:nowrap;min-width:160px">開票日期</th>
@@ -1159,7 +1163,7 @@ input[type="time"].inp{min-width:0}
           <th style="white-space:nowrap">儲存</th>
         </tr></thead>
         <tbody id="fin-inv-body">
-          <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:24px"><span class="pm-spin-s"></span>載入中...</td></tr>
+          <tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px"><span class="pm-spin-s"></span>載入中...</td></tr>
         </tbody>
       </table>
     </div>
@@ -2346,12 +2350,18 @@ function renderProjDetailPoRows() {
   </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">尚無採購單</td></tr>`;
 }
 
+function psPeriodLabel(r) {
+  const p = ProjectStore.find(r.projectId);
+  const v = p && (p.vendors || []).find(x => pjVendorMatchesCode(x, r.vendorCode));
+  const c = v && (v.periods || [])[r.periodIndex];
+  return v ? `${v.name || r.vendorCode} ${c?.label || '第' + (r.periodIndex + 1) + '期'}` : `${r.vendorCode} 第${r.periodIndex + 1}期`;
+}
 function renderProjDetailPsRows() {
   const tbody = $('pd-ps-body'); if (!tbody) return;
   const rows = [...(S._psList||[])].reverse();
   tbody.innerHTML = rows.length ? rows.map(r => `<tr>
     <td style="font-family:monospace;white-space:nowrap">${esc(r.id)}</td>
-    <td style="font-family:monospace;white-space:nowrap">${esc(r.poId)}</td>
+    <td style="font-family:monospace;white-space:nowrap">${esc(r.poId)}${r.periodIndex != null ? `<div style="font-size:11px;color:var(--muted);font-family:inherit">${esc(psPeriodLabel(r))}</div>` : ''}</td>
     <td style="white-space:nowrap">${esc(r.receiveDate)}</td>
     <td style="font-size:12px">${esc(r.vendorRef || '')}${r.invoiceNo ? `<br><span style="color:var(--muted)">發票 ${esc(r.invoiceNo)}</span>` : ''}</td>
     <td style="font-family:monospace;white-space:nowrap">$${r.amount.toLocaleString()}</td>
@@ -3074,6 +3084,7 @@ async function openPersonModal(idx) {
   const perms = String(p.permission || '').split(',').map(s=>s.trim());
   $('pm-perm-persons').checked = perms.includes('員工表');
   $('pm-perm-finance').checked = perms.includes('財務專區');
+  $('pm-perm-docs').checked    = perms.includes('單據維護');
   $('pm-perm-acting').checked  = perms.includes('代申請');
   $('pm-perm-depts').checked   = perms.includes('部門表');
   $('pm-perm-admin').checked   = perms.includes('管理員');
@@ -3110,6 +3121,7 @@ async function savePersonAdmin() {
   const permission = [
     $('pm-perm-persons').checked ? '員工表'   : '',
     $('pm-perm-finance').checked ? '財務專區' : '',
+    $('pm-perm-docs').checked    ? '單據維護' : '',
     $('pm-perm-acting').checked  ? '代申請'   : '',
     $('pm-perm-depts').checked   ? '部門表'   : '',
     $('pm-perm-admin').checked   ? '管理員'   : '',
@@ -7797,8 +7809,27 @@ function pjAcceptIndex(items, isClient) {
 // item6: 顯示驗收完成按鈕時 badge=進行中
 // item7: 未開始時 badge=未開發票/未收款（不可點）
 // item8: 驗收完成後 badge=待開發票/待收款（可點）
+// ── 帳號B：業主端分期的「銷貨進度」──
+// 後端 getProjects 只對「財務專區」使用者附加 salesEquipAmount／salesEngAmount／salesTotal／salesRatio／salesBaseAmount（未稅，不落地）；
+// 沒有這些欄位（非財務、或專案沒有任何銷貨品項）＝一律不顯示。顯示百分比統一走 eiRatioText。
+const spHasPeriod = v => v !== null && v !== undefined && v !== '' && !isNaN(Number(v));
+function pjSalesInfo(p, c) {
+  if (!p || !p.salesHasItems || !c || c.salesTotal === undefined) return null;
+  const base = Number(c.salesBaseAmount) || 0, total = Number(c.salesTotal) || 0;
+  return { total, base, equip: Number(c.salesEquipAmount) || 0, eng: Number(c.salesEngAmount) || 0,
+    ratioText: base > 0 ? eiRatioText(c.salesRatio, 1) : '—', reached: base > 0 && total >= base - 1 }; // 容許四捨五入差 1 元
+}
+function pjSalesProgressHtml(p, c, idx) {
+  const s = pjSalesInfo(p, c); if (!s) return '';
+  const tip = `本期設備出貨 $${s.equip.toLocaleString()} ＋ 工程完成 $${s.eng.toLocaleString()}（未稅）；占本期應收未稅 $${s.base.toLocaleString()}。點開查看本期銷貨`;
+  return `<div style="margin-bottom:8px"><span class="badge ${s.reached ? 'bd-green' : 'bd-blue'}" style="cursor:pointer" title="${esc(tip)}"
+    onclick="openProjectDetailNewTab('${p.id}','projPeriod',[${idx}])">📦 銷貨進度 ${s.ratioText}（$${s.total.toLocaleString()}）</span><span style="font-size:11px;color:var(--muted);margin-left:6px">未稅</span></div>`;
+}
+
 function pjClientCard(c, opts) {
   opts = opts || {};
+  const _p = ProjectStore.find(opts.projectId);
+  const _sales = pjSalesInfo(_p, c);
   const netAmount  = Number(c.amount||0) - Number(c.prepayDeduct||0);
   const showAccept = opts.acceptIdx === opts.periodIndex;
 
@@ -7850,9 +7881,13 @@ function pjClientCard(c, opts) {
     ${c.prepayDeduct ? `<div style="font-size:12px;color:var(--muted);margin-bottom:8px">
       本期 $${Number(c.amount||0).toLocaleString()} − 扣抵預收 $${Number(c.prepayDeduct).toLocaleString()}
     </div>` : '<div style="margin-bottom:8px"></div>'}
+    ${pjSalesProgressHtml(_p, c, opts.periodIndex)}
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       ${invBadge}${payBadge}
     </div>
+    ${showAccept && _sales ? (_sales.reached
+        ? `<div style="margin-top:10px;font-size:13px;color:var(--green,#16a34a);font-weight:700">✅ 銷貨進度已達 100%，可以驗收</div>`
+        : `<div style="margin-top:10px;font-size:12px;color:var(--muted)">銷貨進度 ${_sales.ratioText}，尚未達 100%（仍可驗收，按下時會再提醒）</div>`) : ''}
     ${showAccept ? `<button class="btn btn-primary btn-sm" style="margin-top:10px"
         onclick="pjQuickAccept('${opts.projectId}','client',null,${opts.periodIndex},this)">
         ✓ 驗收完成</button>` : ''}
@@ -7864,6 +7899,21 @@ function pjClientCard(c, opts) {
 // item11: 未開始 → 未收票/未付款（不可點）
 // item12: 驗收完成後 → 待收票(可點)/待付款(不可點由財務)
 // item13: 待收票可點，收票日期可重置
+// 進貨單 ↔ 協力廠商分期：廠商編號比對（專案內協力廠商有 vendorCode 比代號；舊資料沒存代號時用廠商主檔名稱）
+function pjVendorMatchesCode(v, code) {
+  if (!code || !v) return false;
+  if (v.vendorCode) return String(v.vendorCode).trim() === String(code).trim();
+  const nm = (S._vendorMap || {})[code];
+  return !!nm && String(v.name || '').trim() === nm;
+}
+const pjVendorIdxByCode = (p, code) => ((p && p.vendors) || []).findIndex(v => pjVendorMatchesCode(v, code));
+// 分期卡上的進貨狀態：receivedAmount／receivedRatio 由後端讀取專案時計算（未稅；比例基準＝分期金額未稅），顯示用 eiRatioText
+function pjReceiptBadge(c) {
+  const amt = Number(c.receivedAmount) || 0, ratio = Number(c.receivedRatio) || 0;
+  const txt = `📥 進貨 ${eiRatioText(ratio, 1)}（$${amt.toLocaleString()}）`;
+  const cls = !amt ? 'bd-muted' : ratio >= 1 ? 'bd-green' : 'bd-orange';
+  return `<span class="badge ${cls}" title="歸入本期的進貨單金額合計（未稅）；比例＝進貨金額 ÷ 本期應付金額（未稅）">${txt}</span>`;
+}
 function pjVendorCard(c, opts) {
   opts = opts || {};
   const showAccept = opts.acceptIdx === opts.periodIndex;
@@ -7913,6 +7963,11 @@ function pjVendorCard(c, opts) {
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       ${invBadge}${payBadge}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+      ${pjReceiptBadge(c)}
+      ${(Number(c.receivedRatio) || 0) >= 1 && !(c.invAccepted || c.invReceived || c.vendorPaid) ? '<span style="font-size:12px;color:var(--green,#2e7d32)">✅ 進貨已達 100%，可驗收</span>' : ''}
+      <button class="btn btn-ghost btn-sm" onclick="pjOpenReceiptForPeriod('${opts.projectId}',${opts.vendorIndex},${opts.periodIndex})">📥 新增進貨單</button>
     </div>
     ${showAccept ? `<button class="btn btn-primary btn-sm" style="margin-top:10px"
         onclick="pjQuickAccept('${opts.projectId}','vendor',${opts.vendorIndex},${opts.periodIndex},this)">
@@ -7965,6 +8020,7 @@ async function pjRenderDocPage(pid, type, vi, pi) {
   const res = await callGAS({ action:'getProjectDoc', lineId:S.user?.lineId ?? '', docType:type, projectId:pid, vendorIndex:vi, periodIndex:pi });
   if (!res.success) { body.innerHTML = `<div style="color:var(--danger);font-size:13px">${esc(res.error || '開啟失敗')}</div>`; return; }
   S._doc = { type, pid, vi, pi, data: res.data || {}, saved: !!res.saved };
+  if (type === 'vendorPay') await pjLoadDocReceipts();
   const pj = ProjectStore.find(pid);
   document.title = [{ invoiceReq:'開立發票申請單', claim:'請款單', vendorPay:'廠商付款申請單' }[type] || '專案文件', pid, pj?.name || ''].filter(Boolean).join(' ');
   pjRenderDocModal();
@@ -7975,6 +8031,46 @@ async function pjGoDoc(type) {
   const raw = [pid, type, -1, pi].join('__');
   try { history.replaceState({ pmView: 'projDoc', pmPid: raw, depth: S._navStack || 0 }, '', `${location.pathname}?view=projDoc&projectId=${encodeURIComponent(raw)}`); } catch (_) {}
   await pjRenderDocPage(pid, type, -1, pi);
+}
+
+// 廠商付款申請單：載入歸入該期的進貨單（需財務權限；讀不到就不顯示，不影響開單）
+async function pjLoadDocReceipts() {
+  const { pid, vi, pi } = S._doc;
+  const p = ProjectStore.find(pid), v = p && (p.vendors || [])[vi], c = v && (v.periods || [])[pi];
+  S._doc.receipt = null;
+  if (!c) return;
+  await psLoadVendorMap();
+  const res = await callGAS({ action:'getPurchaseReceipts', lineId:S.user?.lineId ?? '', projectId:pid });
+  if (!res.success) { S._doc.receipt = { error: res.error || '無法讀取進貨單' }; return; }
+  const rows = (res.rows || []).filter(r => r.periodIndex === Number(pi) && pjVendorMatchesCode(v, r.vendorCode));
+  const amount = rows.reduce((t, r) => t + (Number(r.amount) || 0), 0);
+  const tax = Math.round(amount * 0.05), withTax = amount + tax, periodAmount = Number(c.amount) || 0;
+  S._doc.receipt = { rows, amount, tax, withTax, periodAmount, diff: withTax - periodAmount };
+  // 新文件：把進貨摘要帶進「說明」（插在第二點之後）；已儲存的文件不覆蓋使用者改過的內容
+  const d = S._doc.data;
+  if (!S._doc.saved && rows.length && typeof d.desc === 'string' && !d.desc.includes('本期進貨單')) {
+    const r = S._doc.receipt;
+    const line = `　　本期進貨單 ${rows.length} 張（${rows.map(x => x.id).join('、')}），進貨金額 ${r.amount.toLocaleString()} 元(未稅)，含稅 ${r.withTax.toLocaleString()} 元` +
+      (Math.abs(r.diff) > 1 ? `，與分期金額 ${r.periodAmount.toLocaleString()} 元差 ${r.diff > 0 ? '+' : ''}${r.diff.toLocaleString()} 元。` : '，與分期金額相符。');
+    const lines = d.desc.split('\n'), at = lines.findIndex(x => x.startsWith('三、'));
+    if (at >= 0) lines.splice(at, 0, line); else lines.push(line);
+    d.desc = lines.join('\n');
+  }
+}
+function pjDocReceiptPanel() {
+  const r = S._doc.receipt;
+  if (!r) return '';
+  if (r.error) return `<div style="margin-bottom:12px;font-size:12px;color:var(--muted)">ℹ️ 本期進貨明細未顯示（${esc(r.error)}）</div>`;
+  const diffOk = Math.abs(r.diff) <= 1;
+  const rowsHtml = r.rows.length ? r.rows.map(x => `<tr><td style="font-family:monospace;white-space:nowrap">${esc(x.id)}</td><td style="white-space:nowrap">${esc(x.receiveDate)}</td>
+      <td style="font-size:12px">${esc((x.items || []).map(i => `${i.itemName}×${i.qty}`).join('、'))}</td><td class="mono" style="text-align:right">${(Number(x.amount) || 0).toLocaleString()}</td></tr>`).join('')
+    : '<tr><td colspan="4" style="text-align:center;color:var(--orange,#e65100);padding:10px">尚無歸入本期的進貨單</td></tr>';
+  return `<div style="margin-bottom:14px;padding:10px;background:var(--surface2);border-radius:8px">
+    <div style="font-weight:700;margin-bottom:6px">📥 本期進貨明細（歸入此分期的進貨單）</div>
+    <div style="overflow-x:auto"><table class="tbl" style="font-size:13px"><thead><tr><th>進貨單</th><th>進貨日期</th><th>品項</th><th style="text-align:right">金額（未稅）</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
+    <div style="margin-top:8px;font-size:13px">進貨合計 $${r.amount.toLocaleString()}（未稅）＋營業稅 $${r.tax.toLocaleString()} ＝ <b>$${r.withTax.toLocaleString()}</b>（含稅）　｜　分期金額 $${r.periodAmount.toLocaleString()}（含稅）
+      <span style="margin-left:6px;color:${diffOk ? 'var(--green,#2e7d32)' : 'var(--orange,#e65100)'}">${diffOk ? '✅ 相符' : `⚠️ 差異 ${r.diff > 0 ? '+' : ''}$${r.diff.toLocaleString()}（僅提醒，不影響儲存）`}</span></div>
+  </div>`;
 }
 
 const PJ_DOC_FIELDS = {
@@ -8074,7 +8170,7 @@ function pjRenderDocModal(keepScroll) {
       <div class="fg2">${pjDocInput('contractTotal','合約總價（含稅）','number',d)}${pjDocInput('claimedBefore','已請款（含定金）','number',d)}
         ${pjDocInput('thisAmount','本次請款金額','number',d)}${pjDocInput('remaining','尚未請款金額','number',d)}</div>`;
   } else {
-    body += `<div class="fg2">${pjDocText('desc', '說明', d, 9)}${pjDocSelect('payMethod','付款方式',d)}${pjDocSelect('checkTerm','支票期別（付款方式為支票時）',d)}
+    body += `${pjDocReceiptPanel()}<div class="fg2">${pjDocText('desc', '說明', d, 9)}${pjDocSelect('payMethod','付款方式',d)}${pjDocSelect('checkTerm','支票期別（付款方式為支票時）',d)}
       ${pjDocSelect('pickup','領取方式（支票）',d)}${pjDocInput('mailAddr','郵寄地址','text',d)}${pjDocInput('bankInfo','匯款資料（顯示在匯款/轉帳旁）','text',d,true)}</div>`;
   }
   const wrap = document.createElement('div');
@@ -8155,6 +8251,11 @@ function pjDocValidate() {
       errors.push(`付款超過合約金額：已付款 ${gMoney(d.paidBefore)} ＋ 本次 ${gMoney(d.thisAmount)}，合約金額 ${gMoney(d.contractAmount)}（超付 ${gMoney((Number(d.paidBefore) || 0) + (Number(d.thisAmount) || 0) - Number(d.contractAmount))}）`);
     if (d.payMethod === 'check' && d.pickup === 'mail' && !String(d.mailAddr || '').trim()) errors.push('支票選擇郵寄，請填寫郵寄地址');
     if (!errors.length && d.payMethod === 'transfer' && !String(d.bankInfo || '').trim()) warns.push('付款方式為匯款／轉帳，但尚未填寫匯款資料，財務將無法匯款');
+    const rc = S._doc.receipt;
+    if (!errors.length && rc && !rc.error) {
+      if (!rc.rows.length) warns.push('本期尚無歸入的進貨單');
+      else if (Math.abs(rc.diff) > eps) warns.push(`本期進貨含稅合計 ${gMoney(rc.withTax)} 與分期金額 ${gMoney(rc.periodAmount)} 不一致（差 ${gMoney(Math.abs(rc.diff))}）`);
+    }
   }
   return { errors, warns };
 }
@@ -8403,6 +8504,9 @@ function pjRenderDetail(p) {
       </div>
       <div class="proj-progress"><div class="proj-progress-fill" style="width:${clientPct}%"></div></div>
       ${prepay.enabled ? `<div style="margin-top:8px"><span class="badge bd-purple">預收款 $${Number(prepay.amount||0).toLocaleString()}</span></div>` : ''}
+      ${(p.salesUnassigned && p.salesUnassigned.total > 0) ? `<div style="margin-top:8px"><span class="badge bd-orange" style="cursor:pointer"
+        title="這些出貨／進度紀錄沒有歸到任何一期（未稅）。點此到銷貨頁選擇歸入某一期"
+        onclick="event.stopPropagation();openProjectDetailNewTab('${p.id}','projSales')">📦 尚未歸期 $${Number(p.salesUnassigned.total).toLocaleString()}（未稅：設備 $${Number(p.salesUnassigned.equipAmount).toLocaleString()}／工程 $${Number(p.salesUnassigned.engAmount).toLocaleString()}）→ 歸入期別</span></div>` : ''}
       <div id="pj-client-body-${p.id}" style="display:${clientExpand?'block':'none'};margin-top:10px" onclick="event.stopPropagation()">
         ${clientCardsHtml}
       </div>
@@ -8962,7 +9066,92 @@ async function spReloadSalesBody() {
   S._spEquipment = eqRes.rows || [];
   S._spStages    = spRes.rows || [];
   S._spEngItems  = eiRes.rows || [];
-  body.innerHTML = spRenderSalesToolbar() + spRenderEquipmentBlock() + spRenderEngineeringItemsBlock() + spRenderStageBlock();
+  body.innerHTML = spRenderSalesToolbar() + spRenderUnassignedBlock() + spRenderEquipmentBlock() + spRenderEngineeringItemsBlock() + spRenderStageBlock();
+  pjRecalcSalesLocal(projectId, S._spEquipment, S._spEngItems); // 出貨／進度有變動時，專案分頁與財務列表的銷貨進度同步更新
+}
+
+// ── 帳號B：銷貨進度計算（與後端 sales.gs _attachSalesProgress 同一套公式，未稅；只用來在本頁異動後即時更新專案卡片）──
+function pjRecalcSalesLocal(projectId, equipment, engItems) {
+  const p = ProjectStore.find(projectId);
+  if (!p) return;
+  const snap = () => JSON.stringify([p.salesHasItems, p.salesUnassigned, (p.client || []).map(c => [c.salesEquipAmount, c.salesEngAmount, c.salesTotal, c.salesBaseAmount, c.salesRatio])]);
+  const before = snap();
+  const per = {}, un = { equip: 0, eng: 0 };
+  const add = (pi, kind, amt) => {
+    if (!spHasPeriod(pi)) { un[kind] += amt; return; }
+    const k = Number(pi); if (!per[k]) per[k] = { equip: 0, eng: 0 }; per[k][kind] += amt;
+  };
+  (equipment || []).forEach(r => (r.shipments || []).forEach(x => add(x.periodIndex, 'equip', Math.round((Number(x.qty) || 0) * (Number(r.unitPrice) || 0)))));
+  (engItems || []).forEach(r => (r.progress || []).forEach(x => {
+    const v = Number(x.value) || 0;
+    add(x.periodIndex, 'eng', Math.round((Number(r.amount) || 0) * (r.trackBy === 'percent' ? v / 100 : (Number(r.qty) > 0 ? v / Number(r.qty) : 0))));
+  }));
+  p.salesHasItems = (equipment || []).length + (engItems || []).length > 0;
+  p.salesUnassigned = { equipAmount: un.equip, engAmount: un.eng, total: un.equip + un.eng };
+  (p.client || []).forEach((c, i) => {
+    const m = per[i] || { equip: 0, eng: 0 };
+    const base = Math.round((Number(c.amount) || 0) / (1 + SP_TAX_RATE)), total = m.equip + m.eng;
+    c.salesEquipAmount = m.equip; c.salesEngAmount = m.eng; c.salesTotal = total; c.salesBaseAmount = base;
+    c.salesRatio = base > 0 ? Math.round(total / base * 1000) / 1000 : 0;
+  });
+  if (snap() === before) return;
+  try { renderProjectBoard(); } catch (_) {}
+  try { renderFinanceInvoice(); } catch (_) {}
+}
+
+// ── 帳號B：尚未歸期的出貨／進度紀錄（periodIndex 空）→ 可勾選後歸入某一期 ──
+function spUnassignedRecords() {
+  const out = [];
+  (S._spEquipment || []).forEach(r => (r.shipments || []).forEach((x, i) => {
+    if (spHasPeriod(x.periodIndex)) return;
+    out.push({ type: 'equipment', id: r.id, i, date: x.date || '', kind: '設備出貨', item: r.item, qtyText: `${x.qty}${r.unit || ''}`,
+      amount: Math.round((Number(x.qty) || 0) * (Number(r.unitPrice) || 0)) });
+  }));
+  (S._spEngItems || []).forEach(r => (r.progress || []).forEach((x, i) => {
+    if (spHasPeriod(x.periodIndex)) return;
+    const v = Number(x.value) || 0;
+    out.push({ type: 'engineering', id: r.id, i, date: x.date || '', kind: '工程進度', item: r.item, qtyText: r.trackBy === 'percent' ? `${v}%` : `${v}${r.unit || ''}`,
+      amount: Math.round((Number(r.amount) || 0) * (r.trackBy === 'percent' ? v / 100 : (Number(r.qty) > 0 ? v / Number(r.qty) : 0))) });
+  }));
+  return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+function spRenderUnassignedBlock() {
+  const list = spUnassignedRecords();
+  if (!list.length) return '';
+  const p = ProjectStore.find(S._spCtx.projectId);
+  const periods = (p?.client || []).map((c, i) => `<option value="${i}"${i === S._spCtx.periodIndex ? ' selected' : ''}>${esc(c.label || `第${i + 1}期`)}</option>`).join('');
+  const total = list.reduce((t, x) => t + x.amount, 0);
+  const th = 'style="white-space:nowrap;text-align:left;padding:6px 8px;font-size:12px;color:var(--muted);font-weight:700"';
+  const td = 'style="padding:6px 8px;font-size:13px;vertical-align:middle"';
+  const tdr = 'style="padding:6px 8px;font-size:13px;vertical-align:middle;text-align:right;white-space:nowrap" class="mono"';
+  return `<div style="margin-bottom:18px;border:1px solid var(--amber);border-radius:10px;padding:10px 12px;background:rgba(217,119,6,.06)">
+    <div style="font-weight:700;font-size:14px;margin-bottom:4px">📦 尚未歸期的出貨／進度（${list.length} 筆，合計 $${total.toLocaleString()}（未稅））</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">這些紀錄沒有歸到任何一期，不會計入任何一期的銷貨進度與估驗。勾選後可歸入某一期。</div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:520px"><thead><tr><th ${th}></th><th ${th}>日期</th><th ${th}>類型</th><th ${th}>品項／工項</th><th ${th} style="text-align:right">數量／完成度</th><th ${th} style="text-align:right">金額（未稅）</th></tr></thead><tbody>
+      ${list.map(x => `<tr style="border-top:1px solid var(--border)"><td ${td}><input type="checkbox" class="sp-un-chk" value="${esc(x.type)}|${esc(x.id)}|${x.i}"></td>
+        <td ${td}>${esc(x.date)}</td><td ${td}>${esc(x.kind)}</td><td ${td}>${esc(x.item)}</td><td ${tdr}>${esc(x.qtyText)}</td><td ${tdr}>${x.amount.toLocaleString()}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+      <label style="font-size:13px">歸入期別 <select class="inp" id="sp-un-period" style="width:auto;display:inline-block">${periods || '<option value="">（此專案尚無業主端期別）</option>'}</select></label>
+      <button class="btn btn-primary btn-sm" onclick="spAssignUnassigned()">歸入所選期別</button>
+      <button class="btn btn-ghost btn-sm" onclick="document.querySelectorAll('.sp-un-chk').forEach(el=>el.checked=true)">全選</button>
+    </div>
+  </div>`;
+}
+async function spAssignUnassigned() {
+  const picks = [...document.querySelectorAll('.sp-un-chk:checked')].map(el => { const [type, id, i] = el.value.split('|'); return { type, id, recIndex: Number(i) }; });
+  if (!picks.length) { toast('❌ 請先勾選要歸入期別的紀錄'); return; }
+  const idxRaw = $('sp-un-period')?.value;
+  if (idxRaw === '' || idxRaw == null) { toast('❌ 此專案尚無業主端期別，無法歸入'); return; }
+  const idx = Number(idxRaw);
+  const p = ProjectStore.find(S._spCtx.projectId);
+  const label = p?.client?.[idx]?.label || `第${idx + 1}期`;
+  const ok = await showConfirm(`確定將 ${picks.length} 筆出貨／進度紀錄歸入「${esc(label)}」？\n歸入後會計入該期的銷貨進度與估驗計價。`, { title: '📦 歸入期別', okLabel: '確定歸入', okClass: 'btn-primary' });
+  if (!ok) return;
+  const res = await callGAS({ action: 'assignSalesPeriod', lineId: S.user?.lineId ?? '', projectId: S._spCtx.projectId, periodIndex: idx, items: picks });
+  if (!res.success) { toast('❌ ' + (res.error || '歸入失敗')); return; }
+  toast(`✅ 已歸入 ${res.changed} 筆紀錄`);
+  await spReloadSalesBody();
 }
 
 // ── 勾選設備／工程品項後，匯出銷貨單或發票開立申請單（見 exports2.gs） ──
@@ -8982,7 +9171,7 @@ function spRenderSalesToolbar() {
 // 只重畫畫面（不重新打 API）：切換「隱藏已匯出」時用
 function spRerenderSalesBody() {
   const body = $('sp-sales-body'); if (!body) return;
-  body.innerHTML = spRenderSalesToolbar() + spRenderEquipmentBlock() + spRenderEngineeringItemsBlock() + spRenderStageBlock();
+  body.innerHTML = spRenderSalesToolbar() + spRenderUnassignedBlock() + spRenderEquipmentBlock() + spRenderEngineeringItemsBlock() + spRenderStageBlock();
 }
 // 已匯出銷貨單的標示：最近一次的時間＋PDF 連結（多次匯出顯示次數）
 function spOrderBadge(r) {
@@ -9181,7 +9370,7 @@ function spRenderEquipmentBlock() {
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')));
   const shipLog = `<div id="sp-ship-log" style="display:${S._spShipLogOpen ? 'block' : 'none'};margin-top:8px;overflow-x:auto;background:var(--surface2);border-radius:8px;padding:6px 6px 10px">
     ${ships.length ? `<table style="width:100%;border-collapse:collapse;min-width:420px"><thead><tr><th ${th}>出貨日期</th><th ${th}>品項</th><th ${thr}>數量</th><th ${th}>期別</th></tr></thead><tbody>` +
-      ships.map(x => `<tr style="border-top:1px solid var(--border)"><td ${td}>${esc(x.date || '')}</td><td ${td}>${esc(x.item)}</td><td ${tdr}>${x.qty}${esc(x.unit || '')}</td><td ${td}>${x.periodIndex !== undefined && x.periodIndex !== '' ? '第 ' + (Number(x.periodIndex) + 1) + ' 期' : '—'}</td></tr>`).join('') + '</tbody></table>'
+      ships.map(x => `<tr style="border-top:1px solid var(--border)"><td ${td}>${esc(x.date || '')}</td><td ${td}>${esc(x.item)}</td><td ${tdr}>${x.qty}${esc(x.unit || '')}</td><td ${td}>${spHasPeriod(x.periodIndex) ? '第 ' + (Number(x.periodIndex) + 1) + ' 期' : '<span class="badge bd-orange">尚未歸期</span>'}</td></tr>`).join('') + '</tbody></table>'
       : '<div style="color:var(--muted);font-size:13px;padding:8px">尚無出貨紀錄</div>'}</div>`;
 
   return `<div style="margin-bottom:18px">
@@ -9702,10 +9891,26 @@ async function pjQuickAccept(projectId, target, vendorIndex, periodIndex, btnEl)
   if (!p) return;
 
   // item7: 標記驗收完成會同時建立請款／索取發票待辦，屬於一次性動作，先跟使用者確認一下
-  const confirmMsg = target === 'client'
+  let confirmMsg = target === 'client'
     ? '確定要標記此期款為「驗收完成」嗎？系統會同時建立一筆「請款」待辦。'
     : '確定要標記此期款為「驗收完成」嗎？系統會同時建立一筆「索取發票」待辦。';
-  const okToProceed = await showConfirm(confirmMsg, { title: '✅ 確認驗收完成', okLabel: '確定', okClass: 'btn-primary' });
+  // 帳號B：業主端驗收前，銷貨進度未達 100% 只提醒（可繼續），不擋、也不自動改狀態
+  let acceptTitle = '✅ 確認驗收完成', acceptOk = '確定';
+  if (target === 'client') {
+    const s = pjSalesInfo(p, (p.client || [])[periodIndex]);
+    if (s && !s.reached) {
+      confirmMsg = `本期銷貨進度僅 ${s.ratioText}（已銷貨 $${s.total.toLocaleString()} ／ 應收未稅 $${s.base.toLocaleString()}），尚未達 100%。\n\n仍要標記為「驗收完成」嗎？系統會同時建立一筆「請款」待辦。`;
+      acceptTitle = '⚠️ 銷貨進度未達 100%'; acceptOk = '仍要驗收';
+    }
+  }
+  if (target === 'vendor') {
+    const vc = ((p.vendors || [])[vendorIndex]?.periods || [])[periodIndex];
+    if (vc && (Number(vc.receivedRatio) || 0) < 1) {
+      acceptTitle = '⚠️ 進貨尚未達 100%'; acceptOk = '仍要驗收';
+      confirmMsg = `⚠️ 本期進貨僅 ${eiRatioText(Number(vc.receivedRatio) || 0, 1)}（進貨 $${(Number(vc.receivedAmount) || 0).toLocaleString()}，本期應付 $${(Number(vc.amount) || 0).toLocaleString()} 含稅），尚未達 100%。\n\n` + confirmMsg.replace('確定要', '仍要');
+    }
+  }
+  const okToProceed = await showConfirm(confirmMsg, { title: acceptTitle, okLabel: acceptOk, okClass: 'btn-primary' });
   if (!okToProceed) return;
 
   // 顯示 loading：按鈕換成轉圈圈，避免使用者重複點擊或誤以為沒反應
@@ -10005,7 +10210,7 @@ function renderFinanceInvoice() {
   const visible = showAll ? rows : rows.filter(r => isDirtyRow(r) || !(r.c.invoiceDate && r.c.invoiced && r.c.paid && r.c.payDate));
 
   if (!visible.length) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:24px">
+    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">
       ${rows.length ? '✅ 全部已完成' : '尚無業主端分期資料'}</td></tr>`;
     return;
   }
@@ -10033,6 +10238,9 @@ function renderFinanceInvoice() {
         $${net.toLocaleString()}
         ${c.prepayDeduct?`<span style="font-size:11px;color:var(--muted)">（扣 $${Number(c.prepayDeduct).toLocaleString()}）</span>`:''}
       </td>
+      <td style="white-space:nowrap">${(() => { const s = pjSalesInfo(p, c); return s
+        ? `<span class="badge ${s.reached ? 'bd-green' : 'bd-blue'}" style="cursor:pointer" title="設備 $${s.equip.toLocaleString()}＋工程 $${s.eng.toLocaleString()}（未稅）；占本期應收未稅 $${s.base.toLocaleString()}。點開看本期銷貨"
+            onclick="openProjectDetailNewTab('${p.id}','projPeriod',[${j}])">${s.ratioText}（$${s.total.toLocaleString()}）</span>` : '<span style="color:var(--muted)">—</span>'; })()}</td>
       <td>${payBadge}</td>
       <td style="white-space:nowrap">${c.payDate||'—'}</td>
       <td>
@@ -10186,11 +10394,15 @@ async function psLoadVendorMap() {
   S._vendorMap = {};
   if (r.success) (r.vendors || []).forEach(v => { S._vendorMap[v.code] = v.name; });
 }
-function psOpenModal(projectId, editId) {
+function psOpenModal(projectId, editId, prefill) {
+  prefill = prefill || {}; // { vendorCode, periodIndex }：由專案頁協力廠商分期進入時預設帶入
   const pos = (S._poList || []).filter(p => p.projectId === projectId);
   const edit = editId ? (S._psList || []).find(x => x.id === editId) : null;
   if (!pos.length) { toast('⚠️ 這個專案還沒有採購單，請先建立採購單'); return; }
-  S._ps = { projectId, editId: editId || '', poId: edit ? edit.poId : '', rows: [] };
+  const preferPos = prefill.vendorCode ? pos.filter(x => x.vendorCode === prefill.vendorCode) : [];
+  S._ps = { projectId, editId: editId || '', rows: [],
+    poId: edit ? edit.poId : (preferPos.length === 1 ? preferPos[0].id : ''),
+    periodIndex: edit ? (edit.periodIndex ?? '') : (prefill.periodIndex ?? '') };
   $('_psWrap')?.remove();
   const wrap = document.createElement('div');
   wrap.id = '_psWrap'; wrap.className = 'modal-wrap open';
@@ -10203,6 +10415,7 @@ function psOpenModal(projectId, editId) {
           ${pos.map(p => `<option value="${esc(p.id)}"${p.id === S._ps.poId ? ' selected' : ''}>${esc(p.id)}　${esc((S._vendorMap || {})[p.vendorCode] || p.vendorCode)}　$${p.amount.toLocaleString()}（${esc(p.status)}）</option>`).join('')}
         </select></div>
       <div><label class="lbl">廠商</label><input class="inp" id="ps-vendor" disabled style="background:var(--surface2)"></div>
+      <div><label class="lbl">對應協力廠商分期</label><select class="inp" id="ps-period" onchange="psPeriodChange(this.value)"><option value="">不歸入分期</option></select></div>
       <div><label class="lbl">進貨日期 <span style="color:var(--red)">*</span></label><input class="inp" type="date" id="ps-date" value="${esc(edit ? edit.receiveDate : todayStr())}"></div>
       <div><label class="lbl">廠商單號（送貨單／出貨單號）</label><input class="inp" id="ps-ref" value="${esc(edit?.vendorRef || '')}"></div>
       <div><label class="lbl">廠商發票號碼</label><input class="inp" id="ps-inv" value="${esc(edit?.invoiceNo || '')}" placeholder="例：AB12345678"></div>
@@ -10212,7 +10425,8 @@ function psOpenModal(projectId, editId) {
       <th>品名</th><th style="width:80px;text-align:right">採購數量</th><th style="width:80px;text-align:right">已進貨</th>
       <th style="width:90px">本次進貨</th><th style="width:100px">單價</th><th style="width:110px">金額</th></tr></thead>
       <tbody id="ps-items-body"><tr><td colspan="6" style="text-align:center;color:var(--muted);padding:14px">請先選擇採購單</td></tr></tbody></table></div>
-    <div id="ps-totals" style="margin:10px 0 12px"></div>
+    <div id="ps-totals" style="margin:10px 0 6px"></div>
+    <div id="ps-period-hint" style="margin:0 0 12px;font-size:13px"></div>
     <div style="margin-bottom:12px"><label class="lbl">備註</label><textarea class="inp" id="ps-note" rows="2">${esc(edit?.note || '')}</textarea></div>
     <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center">
       <span id="psMsg" style="font-size:13px;margin-right:auto"></span>
@@ -10225,9 +10439,11 @@ function psOpenModal(projectId, editId) {
 }
 function psPickPo(poId, edit) {
   const po = (S._poList || []).find(p => p.id === poId);
+  if (S._ps.poId !== poId) S._ps.periodIndex = ''; // 換採購單＝換廠商，原選的分期作廢
   S._ps.poId = poId;
-  if (!po) { S._ps.rows = []; psRenderItems(); return; }
+  if (!po) { S._ps.rows = []; psRenderPeriodSelect(); psRenderItems(); return; }
   $('ps-vendor').value = (S._vendorMap || {})[po.vendorCode] || po.vendorCode;
+  psRenderPeriodSelect();
   // 已進貨＝這張採購單其他進貨單（不含正在編輯的這張）各品項累計
   const others = (S._psList || []).filter(x => x.poId === poId && x.id !== S._ps.editId);
   S._ps.rows = (po.items || []).map(it => {
@@ -10256,7 +10472,68 @@ function psSet(i, k, v) {
   if (k === 'qty' || k === 'unitPrice') { r.amount = Math.round(r.qty * r.unitPrice); const a = $('ps-amt-' + i); if (a) a.value = r.amount; }
   psRenderTotals();
 }
-function psRenderTotals() { const d = $('ps-totals'); if (d) d.innerHTML = docTotalsHtml(S._ps.rows.filter(r => r.qty > 0)); }
+function psRenderTotals() { const d = $('ps-totals'); if (d) d.innerHTML = docTotalsHtml(S._ps.rows.filter(r => r.qty > 0)); psRenderPeriodHint(); }
+
+// ── 進貨單歸屬協力廠商分期：選單＝該專案裡「這張採購單的廠商」的分期 ──
+function psCurrentVendorPeriods() {
+  const po = (S._poList || []).find(x => x.id === S._ps.poId);
+  const p = ProjectStore.find(S._ps.projectId);
+  const vi = po ? pjVendorIdxByCode(p, po.vendorCode) : -1;
+  return { po, p, vi, v: vi >= 0 ? p.vendors[vi] : null };
+}
+function psRenderPeriodSelect() {
+  const sel = $('ps-period'); if (!sel) return;
+  const { po, v } = psCurrentVendorPeriods();
+  const periods = (v && v.periods) || [];
+  sel.innerHTML = '<option value="">不歸入分期</option>' + periods.map((c, i) =>
+    `<option value="${i}"${String(S._ps.periodIndex) === String(i) ? ' selected' : ''}>${esc(c.label || '第' + (i + 1) + '期')}（$${(Number(c.amount) || 0).toLocaleString()}）</option>`).join('');
+  sel.disabled = !periods.length;
+  sel.title = !po ? '請先選擇採購單' : !periods.length ? '這個專案的協力廠商分期裡沒有這家廠商（或尚未設定分期）' : '';
+  if (!periods.length) S._ps.periodIndex = '';
+  psRenderPeriodHint();
+}
+function psPeriodChange(val) { S._ps.periodIndex = val === '' ? '' : Number(val); psRenderPeriodHint(); }
+// 本次進貨歸入某分期時：顯示該期累計進貨 x%（其他進貨單＋本張）；超過 100% 只提醒
+function psPeriodHintCalc() {
+  const idx = S._ps.periodIndex;
+  if (idx === '' || idx == null) return null;
+  const { po, v } = psCurrentVendorPeriods();
+  const c = v && (v.periods || [])[idx]; if (!c || !po) return null;
+  const others = (S._psList || []).filter(x => x.id !== S._ps.editId && x.projectId === S._ps.projectId && x.vendorCode === po.vendorCode && x.periodIndex === Number(idx))
+    .reduce((t, x) => t + (Number(x.amount) || 0), 0);
+  const mine = S._ps.rows.filter(r => r.qty > 0).reduce((t, r) => t + (Number(r.amount) || 0), 0);
+  const base = (Number(c.amount) || 0) / 1.05; // 分期金額視為含稅，換算未稅作比例基準
+  const total = others + mine;
+  return { c, others, mine, total, base, ratio: base > 0 ? total / base : 0 };
+}
+function psRenderPeriodHint() {
+  const el = $('ps-period-hint'); if (!el) return;
+  const h = psPeriodHintCalc();
+  if (!h) { el.innerHTML = ''; return; }
+  const col = h.ratio > 1.005 ? 'var(--red)' : h.ratio >= 1 ? 'var(--green,#2e7d32)' : 'var(--muted)';
+  el.innerHTML = `<span style="color:${col}">📥 「${esc(h.c.label || '本期')}」應付 $${(Number(h.c.amount) || 0).toLocaleString()}（未稅約 $${Math.round(h.base).toLocaleString()}）；` +
+    `其他進貨單 $${h.others.toLocaleString()} ＋ 本張 $${h.mine.toLocaleString()} ＝ 累計 $${h.total.toLocaleString()}（${eiRatioText(h.ratio, 1)}）` +
+    `${h.ratio > 1.005 ? ' ⚠️ 超過分期金額' : h.ratio >= 1 ? ' ✅ 已達 100%，可驗收' : ''}</span>`;
+}
+
+// 由專案頁協力廠商分期進入：先載入採購單／進貨單，再開進貨單彈窗並預設帶入廠商與分期
+async function pjOpenReceiptForPeriod(projectId, vi, pj) {
+  const p = ProjectStore.find(projectId);
+  const v = p && (p.vendors || [])[vi];
+  if (!v) return;
+  await psLoadVendorMap();
+  const code = v.vendorCode || Object.keys(S._vendorMap || {}).find(k => S._vendorMap[k] === v.name) || '';
+  if (!code) { toast('⚠️ 這家協力廠商尚未連結廠商資料，無法建立進貨單（請先到專案設定連結廠商）'); return; }
+  const lineId = S.user?.lineId ?? '';
+  const [poRes, psRes] = await Promise.all([
+    callGAS({ action:'getPurchaseOrders',   lineId, projectId }),
+    callGAS({ action:'getPurchaseReceipts', lineId, projectId }),
+  ]);
+  if (!poRes.success || !psRes.success) { toast('❌ ' + (poRes.error || psRes.error || '載入採購單失敗')); return; }
+  S._poList = poRes.rows || []; S._psList = psRes.rows || [];
+  if (!S._poList.some(x => x.projectId === projectId && x.vendorCode === code)) { toast(`⚠️ 專案還沒有「${v.name || code}」的採購單，請先建立採購單`); return; }
+  psOpenModal(projectId, '', { vendorCode: code, periodIndex: pj });
+}
 async function psSubmit() {
   const msg = $('psMsg'); const err = t => { msg.textContent = '⚠️ ' + t; msg.style.color = 'var(--red)'; };
   if (!S._ps.poId) return err('請選擇採購單');
@@ -10275,12 +10552,15 @@ async function psSubmit() {
   if (dupPs) psWarns.push(`發票號碼 ${invNo} 已登錄在進貨單 ${dupPs.id}，請確認是否重複`);
   const unpriced = items.filter(x => !(Number(x.unitPrice) > 0)).length;
   if (unpriced) psWarns.push(`${unpriced} 項品項單價為 0`);
+  const ph = psPeriodHintCalc();
+  if (ph && ph.ratio > 1.005) psWarns.push(`歸入「${ph.c.label || '本期'}」的進貨累計 $${ph.total.toLocaleString()}（${eiRatioText(ph.ratio, 1)}）超過該期應付金額（未稅約 $${Math.round(ph.base).toLocaleString()}）`);
   if (!(await guardConfirm(psWarns))) return;
   msg.textContent = '儲存中...'; msg.style.color = 'var(--muted)';
   $('psSaveBtn').disabled = true;
   const res = await callGAS({ action:'savePurchaseReceipt', lineId:S.user?.lineId ?? '', isNew: !S._ps.editId, id: S._ps.editId || undefined,
     poId: S._ps.poId, receiveDate: $('ps-date').value, items, note: $('ps-note').value || '',
-    vendorRef: $('ps-ref').value.trim(), invoiceNo: $('ps-inv').value.trim() });
+    vendorRef: $('ps-ref').value.trim(), invoiceNo: $('ps-inv').value.trim(),
+    vendorCode: S._ps.periodIndex === '' ? '' : (po?.vendorCode || ''), periodIndex: S._ps.periodIndex === '' ? null : Number(S._ps.periodIndex) });
   $('psSaveBtn').disabled = false;
   if (!res.success) { msg.textContent = '❌ ' + (res.error || '儲存失敗'); msg.style.color = 'var(--red)'; return; }
   toast(S._ps.editId ? '✅ 進貨單已更新' : `✅ 進貨單已建立：${res.id}`);
