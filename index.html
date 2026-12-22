@@ -617,7 +617,7 @@ input[type="time"].inp{min-width:0}
           <input type="checkbox" id="projShowClosed" onchange="renderProjectList(S._projListRaw||[])"> 顯示已結案
         </label>
         <button class="btn btn-primary btn-sm" onclick="openProjectDetailNewTab('_new','projNew')">➕ 新增專案</button>
-        <input type="file" id="new-proj-doc-file" accept="application/pdf,image/jpeg,image/png,image/webp"
+        <input type="file" id="new-proj-doc-file" multiple accept="application/pdf,image/jpeg,image/png,image/webp"
           style="display:none" onchange="onNewProjectDocSelected(event)">
         <button class="btn btn-secondary btn-sm" onclick="$('new-proj-doc-file').click()">📄 上傳業主回簽合約，自動新增專案</button>
       </div>
@@ -6674,20 +6674,35 @@ function populateNpDept(keepCode) {
 // D-1. 上傳業主回簽合約 → 自動新增專案（網頁端，跟 LINE BOT 共用判讀邏輯，見 project-ocr.gs）
 // ════════════════════════════════════════════════════════════
 async function onNewProjectDocSelected(event) {
-  const file = event.target.files?.[0];
+  const files = Array.from(event.target.files || []);
   event.target.value = '';
-  if (!file) return;
+  if (!files.length) return;
+  if (files.length > 5) { toast('❌ 一次最多上傳 5 份'); return; }
   const allowed = ['application/pdf','image/jpeg','image/png','image/webp'];
-  if (!allowed.includes(file.type)) { toast('❌ 僅支援 PDF/JPEG/PNG/WebP'); return; }
-  toast('🔎 AI 辨識中，請稍候...', 8000);
+  const bad = files.find(f => !allowed.includes(f.type));
+  if (bad) { toast(`❌ ${bad.name} 格式不支援（僅 PDF/JPEG/PNG/WebP）`); return; }
+  toast(`🔎 AI 辨識中${files.length > 1 ? `（共 ${files.length} 份）` : ''}，請稍候...`, 8000);
   try {
-    const base64 = await toBase64(file); // 保留原始檔案，不能轉圖（PDF 轉圖 Gemini 會讀不到內容）
-    const res = await callGAS({
-      action: 'parseOwnerSignedProjectDoc', lineId: S.user?.lineId ?? '',
-      fileName: file.name, mimeType: file.type, base64,
-    }, 90000);
-    if (!res.success) throw new Error(res.error || '辨識失敗');
-    npdOpenReview(res);
+    // 逐份各自辨識（同時進行），再整合成一份覆核畫面
+    const settled = await Promise.allSettled(files.map(async file => {
+      const base64 = await toBase64(file); // 保留原始檔案，不能轉圖（PDF 轉圖 Gemini 會讀不到內容）
+      const res = await callGAS({
+        action: 'parseOwnerSignedProjectDoc', lineId: S.user?.lineId ?? '',
+        fileName: file.name, mimeType: file.type, base64,
+      }, 120000);
+      if (!res.success) throw new Error(res.error || '辨識失敗');
+      return res;
+    }));
+    const okRes = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
+    const failed = settled.map((r, i) => r.status === 'rejected' ? `${files[i].name}：${r.reason?.message || r.reason}` : null).filter(Boolean);
+    if (!okRes.length) throw new Error(failed.join('\n') || '辨識失敗');
+    if (failed.length && !await showConfirm(`以下檔案辨識失敗：\n${failed.join('\n')}\n\n要只用其餘 ${okRes.length} 份繼續嗎？（失敗檔案的金額不會計入）`, { title: '⚠️ 部分檔案辨識失敗', okLabel: '用其餘檔案繼續', okClass: 'btn-primary' })) return;
+    let merged = okRes[0];
+    if (okRes.length > 1) {
+      merged = await callGAS({ action: 'mergeOwnerSignedProjectDocs', lineId: S.user?.lineId ?? '', results: okRes }, 60000);
+      if (!merged.success) throw new Error(merged.error || '整合失敗');
+    }
+    npdOpenReview(merged);
   } catch (e) {
     toast('❌ ' + e.message);
   }
