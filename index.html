@@ -549,6 +549,7 @@ input[type="time"].inp{min-width:0}
   <div class="pg-title">🗂 專案管理</div>
   <div id="proj-current-display" style="margin-bottom:12px"></div>
   <div style="margin-bottom:14px;position:relative" id="proj-switch-fd-wrap"></div>
+  <div id="projLegacyStagingBar"></div>
   <div id="projBoard"></div>
 </div>
 
@@ -727,6 +728,27 @@ input[type="time"].inp{min-width:0}
   </div>
 </div>
 
+<!-- 新增預支費用 Modal（尚無發票憑證，先出員工支出申請單讓財務撥款） -->
+<div class="modal-wrap" id="advanceModal">
+  <div class="modal-box" style="max-width:520px">
+    <div style="font-size:17px;font-weight:700;margin-bottom:6px">💵 新增預支費用</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:14px">還沒有發票憑證，先申請撥款。取得憑證後，請上傳憑證並在這筆預支按「標記核銷」。</div>
+    <label class="lbl">用途說明 *</label>
+    <input class="inp" id="adv-purpose" maxlength="100" placeholder="例如：○○教育訓練課程報名費">
+    <div class="fg4" style="margin-top:10px">
+      <div><label class="lbl">預支金額 *</label><input type="number" class="inp" id="adv-amount" min="1" inputmode="numeric"></div>
+      <div><label class="lbl">會計科目</label><select class="inp" id="adv-acct"></select></div>
+    </div>
+    <label class="lbl" style="margin-top:10px">歸屬專案／部門 *</label>
+    <select class="inp" id="adv-attr"></select>
+    <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:16px">
+      <span id="adv-msg" style="font-size:13px;margin-right:auto;color:var(--danger)"></span>
+      <button class="btn btn-ghost" onclick="closeModal('advanceModal')">取消</button>
+      <button class="btn btn-primary" id="adv-save" onclick="saveAdvance()">💾 新增</button>
+    </div>
+  </div>
+</div>
+
 <!-- 員工編輯 Modal -->
 <div class="modal-wrap" id="personModal">
   <div class="modal-box" style="max-width:720px">
@@ -753,7 +775,7 @@ input[type="time"].inp{min-width:0}
         <label style="display:flex;align-items:center;gap:6px;font-size:14px">
           <input type="checkbox" id="pm-perm-finance" style="width:16px;height:16px"> 財務專區
         </label>
-        <label style="display:flex;align-items:center;gap:6px;font-size:14px" title="可維護銷貨、採購單、進貨單（含匯出）；不含付款單、傳票、廠商／業主資料。已有財務專區者不需另外勾選">
+        <label style="display:flex;align-items:center;gap:6px;font-size:14px" title="可維護銷貨、採購單、進貨單、付款單、傳票、估驗計價、議價單辨識（含匯出），並可新增（不可編輯／刪除）廠商；不含廠商匯款資料、廠商／業主主檔編輯、出勤、月工資總額、待開發票的收款／開票狀態。已有財務專區者不需另外勾選">
           <input type="checkbox" id="pm-perm-docs" style="width:16px;height:16px"> 單據維護
         </label>
         <label style="display:flex;align-items:center;gap:6px;font-size:14px">
@@ -1051,6 +1073,40 @@ input[type="time"].inp{min-width:0}
   </div>
 </div>
 
+<!-- 【帳號G】既有專案補傳業主回簽：覆核後直接寫入銷貨明細（不再經暫存） -->
+<input type="file" id="osrFile" multiple accept="application/pdf,image/jpeg,image/png,image/webp" style="display:none" onchange="onOsrFileSelected(event)">
+<div class="modal-wrap" id="osrModal">
+  <div class="modal-box" style="max-width:980px;max-height:94vh;overflow-y:auto">
+    <div style="font-weight:700;font-size:17px;margin-bottom:4px" id="osr-title">📎 補傳業主回簽</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:10px">覆核無誤後按「確認寫入」，將直接寫入此專案的銷貨明細（不再經過暫存）。</div>
+    <div id="osr-sign-warning" style="display:none;background:rgba(220,38,38,.1);color:var(--red);padding:8px 12px;border-radius:8px;font-size:13px;margin-bottom:12px">
+      ⚠️ 偵測到「客戶簽章(甲方)」欄位似乎沒有簽名，請再次確認這份報價單是否已完成業主回簽。
+    </div>
+    <div id="osr-dup-hint"></div>
+
+    <div style="font-weight:700;font-size:14px;margin-bottom:8px">🔧 設備明細</div>
+    <div style="overflow-x:auto;margin-bottom:18px"><table class="tbl">
+      <thead><tr><th style="width:130px"></th><th style="min-width:140px">品名型號</th><th style="min-width:100px">規格</th><th style="width:64px">數量</th><th style="width:56px">單位</th><th style="width:100px">單價</th><th style="width:110px">金額</th></tr></thead>
+      <tbody id="osr-eq-body"></tbody></table></div>
+
+    <div style="font-weight:700;font-size:14px;margin-bottom:8px">🔧 工程項目明細</div>
+    <div style="overflow-x:auto;margin-bottom:18px"><table class="tbl">
+      <thead><tr><th style="width:130px"></th><th style="min-width:160px">工項名稱</th><th style="width:100px">追蹤方式</th><th style="width:90px">數量</th><th style="width:80px">單位</th><th style="width:100px">單價</th><th style="width:110px">小計</th></tr></thead>
+      <tbody id="osr-ei-body"></tbody></table></div>
+
+    <div style="font-weight:700;font-size:14px;margin-bottom:8px">🏗 工程期別</div>
+    <div style="overflow-x:auto;margin-bottom:6px"><table class="tbl">
+      <thead><tr><th style="width:130px"></th><th style="min-width:200px">期別說明</th><th style="width:80px">%</th><th style="width:130px">試算金額</th></tr></thead>
+      <tbody id="osr-st-body"></tbody></table></div>
+
+    <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:16px">
+      <span id="osrMsg" style="font-size:13px;margin-right:auto"></span>
+      <button class="btn btn-ghost" onclick="closeModal('osrModal')">取消</button>
+      <button class="btn btn-primary" onclick="osrConfirm()">✅ 確認寫入銷貨明細</button>
+    </div>
+  </div>
+</div>
+
 <!-- 新增／編輯採購單（可從銷貨明細「轉採購單」帶入品項，也可在財務專區手動新增） -->
 <div class="modal-wrap" id="poModal">
   <div class="modal-box" style="max-width:980px;max-height:94vh;overflow-y:auto">
@@ -1062,7 +1118,8 @@ input[type="time"].inp{min-width:0}
       </div>
       <div>
         <label class="lbl">協力廠商 <span style="color:var(--danger)">*</span></label>
-        <select class="inp" id="po-vendor"><option value="">— 選擇協力廠商 —</option></select>
+        <div style="display:flex;gap:6px"><select class="inp" id="po-vendor" style="flex:1"><option value="">— 選擇協力廠商 —</option></select>
+          <button type="button" class="btn btn-ghost btn-sm" style="flex-shrink:0" onclick="poQuickAddVendor()" title="清單沒有這家廠商時，直接新增">＋ 新增廠商</button></div>
       </div>
     </div>
     <div class="fg2" style="margin-bottom:12px">
@@ -1141,7 +1198,7 @@ input[type="time"].inp{min-width:0}
   <div id="fin-export-result" style="display:none;margin-bottom:14px"></div>
 
   <!-- 待開發票列表 -->
-  <div class="card" style="margin-bottom:16px">
+  <div class="card" id="fin-inv-card" style="margin-bottom:16px">
     <div class="card-hd" style="display:flex;align-items:center;gap:10px">
       📄 待開發票列表（業主端）
       <label style="font-size:13px;font-weight:400;margin-left:auto;display:flex;align-items:center;gap:6px;cursor:pointer">
@@ -1170,10 +1227,12 @@ input[type="time"].inp{min-width:0}
   </div>
 
   <!-- 待付款列表 -->
-  <div class="card">
+  <div class="card" id="fin-pay-card">
     <div class="card-hd" style="display:flex;align-items:center;gap:10px">
       💸 待付款列表（協力廠商端）
-      <label style="font-size:13px;font-weight:400;margin-left:auto;display:flex;align-items:center;gap:6px;cursor:pointer">
+      <input type="text" class="inp" id="fin-pay-search" placeholder="🔍 搜尋專案／廠商／期次／發票資訊（多關鍵字以空白分隔）"
+        style="margin-left:auto;max-width:340px;font-size:13px;padding:5px 10px;font-weight:400" oninput="renderFinancePayment()">
+      <label style="font-size:13px;font-weight:400;display:flex;align-items:center;gap:6px;cursor:pointer">
         <input type="checkbox" id="fin-show-pay-done" onchange="renderFinancePayment()"> 顯示已完成
       </label>
     </div>
@@ -1186,7 +1245,7 @@ input[type="time"].inp{min-width:0}
           <th style="white-space:nowrap">期次</th>
           <th style="white-space:nowrap">金額</th>
           <th style="white-space:nowrap;min-width:90px">發票狀態</th>
-          <th style="white-space:nowrap">發票日期</th>
+          <th style="white-space:nowrap;min-width:150px">發票資訊</th>
           <th style="white-space:nowrap">付款日期</th>
           <th style="white-space:nowrap;min-width:100px">完成狀態</th>
           <th style="white-space:nowrap">儲存</th>
@@ -1272,7 +1331,7 @@ input[type="time"].inp{min-width:0}
   <!-- /fin-docs-testing-section -->
 
 
-  <div class="card" style="margin-top:16px">
+  <div class="card" id="fin-hist-card" style="margin-top:16px">
     <div class="card-hd">🗂️ 匯出紀錄</div>
     <div style="overflow-x:auto">
       <table class="tbl" id="fin-export-history-tbl">
@@ -1656,6 +1715,9 @@ function colorBySign(n) {
 }
 // 共用：檢查目前登入者是否具有某項權限（員工表／財務專區／代申請／部門表／管理員）
 // 原本 4 處各自寫 String(S.user?.permission || '').includes('xxx')，這裡集中一處
+// 帳號I：銷貨／採購／進貨／付款／傳票／估驗等單據功能 = 財務專區 或 單據維護（前端先隱藏入口，後端 _requireDocs 才是真正把關）
+function hasDocsPerm() { return hasPermission('財務專區') || hasPermission('單據維護'); }
+function hasFinancePerm() { return hasPermission('財務專區'); }
 function hasPermission(name) {
   return String(S.user?.permission || '').includes(name);
 }
@@ -1772,7 +1834,7 @@ let _pendingTab = new URLSearchParams(window.location.search).get('tab') || '';
 // 這兩個參數跟 _pendingTab 一樣要撐過 LINE OAuth 轉一手（見 state 編碼那段）才不會遺失
 let _pendingView      = new URLSearchParams(window.location.search).get('view') || '';
 let _pendingProjectId = new URLSearchParams(window.location.search).get('projectId') || '';
-const VALID_DETAIL_VIEWS = ['projSales', 'projPurchase', 'projReceipt', 'projEdit', 'projNew', 'projProgress', 'projPeriod', 'projStaging', 'projDoc'];
+const VALID_DETAIL_VIEWS = ['projSales', 'projPurchase', 'projReceipt', 'projEdit', 'projNew', 'projProgress', 'projPeriod', 'projDoc'];
 
 function _appBaseUrl() {
   return (_lineConfig?.liffId && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent))
@@ -2124,13 +2186,12 @@ async function openProjectDetailPage(view, rawProjectId) {
     projNew:      '➕ 新增專案',
     projProgress: '📊 進度與估驗',
     projPeriod:   '💰 收款與本期銷貨',
-    projStaging:  '📦 銷貨暫存覆核',
     projDoc:      '📄 專案文件',
   };
   const title = titles[view] || '專案';
   // 瀏覽器分頁標題：功能名稱＋專案代號＋專案名稱（新增專案沒有代號）
   if (!S._origTitle) S._origTitle = document.title;
-  const docTitles = { projEdit:'專案編輯', projNew:'新增專案', projStaging:'銷貨暫存覆核', projSales:'銷貨明細', projProgress:'進度與估驗',
+  const docTitles = { projEdit:'專案編輯', projNew:'新增專案', projSales:'銷貨明細', projProgress:'進度與估驗',
     projPurchase:'採購單', projReceipt:'進貨單', projPeriod:'收款與本期銷貨', projDoc:'專案文件' };
   S._docTitleBase = docTitles[view] || '專案';
   document.title = [S._docTitleBase, view === 'projNew' ? '' : (p?.id || projectId), view === 'projNew' ? '' : (p?.name || '')].filter(Boolean).join(' ');
@@ -2147,8 +2208,7 @@ async function openProjectDetailPage(view, rawProjectId) {
   else if (view === 'projEdit')    await renderProjEditPage(projectId, false);
   else if (view === 'projNew')     await renderProjEditPage(null, true);
   else if (view === 'projProgress') await renderProjProgressPage(projectId);
-  else if (view === 'projPeriod')  await pjRenderClientPay(projectId, Number(extra[0]) || 0);
-  else if (view === 'projStaging') await pjRenderSalesStaging(projectId);
+  else if (view === 'projPeriod')  { await pjRenderClientPay(projectId, Number(extra[0]) || 0); if (extra[1] === 'cash') setTimeout(() => spOpenExportModal('cashReceipt'), 200); }
   else if (view === 'projDoc')     await pjRenderDocPage(projectId, extra[0], Number(extra[1]), Number(extra[2]));
   else                             await renderProjPurchaseDetailPage(projectId, view === 'projReceipt' ? 'receipt' : 'purchase');
 }
@@ -2344,6 +2404,7 @@ function renderProjDetailPoRows() {
     <td style="font-family:monospace;white-space:nowrap">$${r.amount.toLocaleString()}</td>
     <td><span class="badge bd-muted">${esc(r.status)}</span></td>
     <td>
+      <button class="btn btn-ghost btn-sm" onclick="poOpenModal({editId:'${esc(r.id)}'})">✏️ 編輯</button>
       <button class="btn btn-secondary btn-sm" onclick="exportDoc('exportPurchaseOrder',{id:'${esc(r.id)}'})">🖨 匯出</button>
       <button class="btn btn-secondary btn-sm" onclick="vpOpenModal('${esc(r.id)}')">💰 申請付款</button>
     </td>
@@ -2734,7 +2795,7 @@ function renderUserBar() {
 
   const isFinance = hasPermission('財務專區');
   const finBtn = $('navFinanceBtn');
-  if (finBtn) finBtn.style.display = isFinance ? 'block' : 'none';
+  if (finBtn) finBtn.style.display = hasDocsPerm() ? 'block' : 'none'; // 單據維護者也看得到，但頁內只剩有權限的區塊（finApplyPermView）
   const attBtn = $('navAttendanceBtn');
   if (attBtn) attBtn.style.display = isFinance ? 'block' : 'none';
   ['navOwnersBtn','navVendorsBtn'].forEach(id => { const b = $(id); if (b) b.style.display = isFinance ? 'block' : 'none'; });
@@ -3425,6 +3486,8 @@ async function loadOcrResults(auto = false) {
       exported:   !!row.exported,
       exportedAt: row.exportedAt || '',
       acctType:   ACCT_TYPES.includes(row.acctType) ? row.acctType : '其他',
+      isAdvance:  !!row.isAdvance,
+      advStatus:  row.advanceStatus || '',
       _isNew:     false,
       _isDuplicate: false, _duplicateOfKey: '', _tempKey: '',
     });
@@ -4178,7 +4241,8 @@ function renderOtherTab(otherReceipts) {
     const defChk  = r._checked;
     const isNew   = r._isNew;
     const newTag  = isNew ? `<span style="font-size:11px;background:var(--green);color:#fff;border-radius:3px;padding:1px 5px;margin-left:4px">新產生</span>` : '';
-    const exportedTag = r.exported ? `<span style="font-size:11px;background:var(--muted);color:#fff;border-radius:3px;padding:1px 5px;margin-left:4px">已匯出</span>` : '';
+    const exportedTag = (r.exported ? `<span style="font-size:11px;background:var(--muted);color:#fff;border-radius:3px;padding:1px 5px;margin-left:4px">已匯出</span>` : '')
+      + (r.isAdvance ? `<span style="font-size:11px;background:${r.advStatus === '已核銷' ? 'var(--green)' : 'var(--orange, #e8710a)'};color:#fff;border-radius:3px;padding:1px 5px;margin-left:4px">💵 預支・${r.advStatus || '待核銷'}</span>` : '');
 
     // 歸屬 badge
     const attrBadge = (() => {
@@ -4202,6 +4266,7 @@ function renderOtherTab(otherReceipts) {
         <div class="mono" id="rc-amt-${r.id}" style="font-size:16px;font-weight:800;color:var(--gold)">
           $${r.amount.toLocaleString()}
         </div>
+        ${r.isAdvance ? `<button class="btn btn-ghost btn-sm" onclick="settleAdvance('${r.id}')">${r.advStatus === '已核銷' ? '↩ 改回待核銷' : '✅ 已取得憑證，標記核銷'}</button>` : ''}
         <button class="btn btn-danger btn-sm btn-icon"
           onclick="delR('${r.id}')" style="padding:6px 9px">🗑</button>
         <span id="other-chev-${r.id}" style="color:var(--muted);font-size:13px;cursor:pointer"
@@ -4250,6 +4315,7 @@ function renderOtherTab(otherReceipts) {
     <div class="card-hd" style="font-size:14px;font-weight:800">
       📄 費用發票
       <span class="badge bd-orange" style="margin-left:6px">${otherReceipts.length} 張</span>
+      <button class="btn btn-ghost btn-sm" style="margin-left:10px" onclick="openAdvanceModal()">💵 新增預支費用</button>
     </div>
     <!-- 頂部：歸屬搜尋框 + 費用類別 + 套用按鈕 -->
     <div style="padding:10px 16px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
@@ -5865,6 +5931,49 @@ function toggleRC(id) {
   if (chev) chev.textContent = body.classList.contains('open') ? '▲' : '▼';
 }
 
+// ── 預支費用 ──────────────────────────────────────────────
+function openAdvanceModal() {
+  $('adv-purpose').value = ''; $('adv-amount').value = ''; $('adv-msg').textContent = '';
+  $('adv-acct').innerHTML = ACCT_TYPES.map(t => `<option value="${t}" ${t === '其他' ? 'selected' : ''}>${t}</option>`).join('');
+  const myDept = S.config?.userDeptCode || S.user?.dept || '';
+  const projs = (S.config.projects || []).map(p => `<option value="${esc(p.id)}">${esc(p.id + ' ' + p.name)}</option>`);
+  const depts = (S.config.departments || []).map(d => `<option value="${esc(d.code)}" ${d.code === myDept ? 'selected' : ''}>${esc(d.name || d.code)}（部門）</option>`);
+  $('adv-attr').innerHTML = `<optgroup label="部門">${depts.join('')}</optgroup><optgroup label="專案">${projs.join('')}</optgroup>`;
+  openModal('advanceModal');
+}
+async function saveAdvance() {
+  const purpose = $('adv-purpose').value.trim(), amount = Math.round(Number($('adv-amount').value));
+  const attr = $('adv-attr').value, msg = $('adv-msg');
+  if (!purpose) { msg.textContent = '請填寫用途說明'; return; }
+  if (!(amount > 0)) { msg.textContent = '預支金額需大於 0'; return; }
+  if (!attr) { msg.textContent = '請選擇歸屬專案／部門'; return; }
+  if (!await showConfirm(`新增預支 $${amount.toLocaleString()}（${esc(purpose)}）？\n\n匯出員工支出申請單時，財務會依此撥款；日後取得憑證請再標記核銷。`, { title: '💵 確認新增預支費用', okLabel: '確認新增', okClass: 'btn-primary' })) return;
+  const btn = $('adv-save'); btn.disabled = true; msg.textContent = '';
+  try {
+    const person = effectivePerson();
+    const res = await callGAS({ action: 'addAdvanceExpense', lineId: S.user?.lineId ?? '', person, month: curMonth(),
+      purpose, amount, attributionTarget: attr, acctType: $('adv-acct').value, actingBy: actingByFor(person) });
+    if (!res.success) { msg.textContent = res.error || '新增失敗'; return; }
+    closeModal('advanceModal');
+    toast('✅ 已新增預支費用，可勾選後匯出員工支出申請單');
+    await loadOcrResults(true);
+  } catch (e) { msg.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+async function settleAdvance(id) {
+  const r = S.receipts.find(x => x.id === id);
+  if (!r || !r.isAdvance) return;
+  const to = r.advStatus === '已核銷' ? '待核銷' : '已核銷';
+  if (!await showConfirm(to === '已核銷'
+      ? `確定「${esc(r.vendor)}」的憑證已取得並交給財務核銷？\n\n此操作只會標記狀態，不會自動扣抵；後續憑證請照一般流程上傳，並與財務對帳。`
+      : `將「${esc(r.vendor)}」改回「待核銷」？`, { title: to === '已核銷' ? '✅ 標記已核銷' : '↩ 改回待核銷', okLabel: '確定', okClass: 'btn-primary' })) return;
+  const res = await callGAS({ action: 'setAdvanceStatus', key: r.ocrKey, status: to });
+  if (!res.success) { toast('❌ ' + (res.error || '更新失敗')); return; }
+  r.advStatus = to;
+  renderOCRResults();
+  toast(`✅ 已標記為${to}`);
+}
+
 async function delR(id) {
   const r = S.receipts.find(x => x.id === id);
   if (!r) return;
@@ -6425,6 +6534,7 @@ async function _doExport(skipStash = false) {
     .filter(r => r.category !== '私車補助' && r._checked !== false && isExportVisible(r))
     .map(r => ({
       ...r,
+      vendor:     r.isAdvance ? `【預支】${r.vendor}` : r.vendor,
       supplement: r.supplement || r.notes || '',
       otherAttr:  r.otherAttr || r.parkAttr || _userDeptCode,  // 未設定歸屬自動補使用者部門
     }));
@@ -6553,10 +6663,10 @@ function switchSection(name) {
       loadProjectList(false);
     }
   }
+  if (name === 'finance') finApplyPermView();
   if (name === 'finance' && !S._loaded.finance) {
     S._loaded.finance = true;
-    loadFinance();
-    loadExportHistoryList('fin-export-history-tbody', l => l === '專案財務報表');
+    if (hasFinancePerm()) { loadFinance(); loadExportHistoryList('fin-export-history-tbody', l => l === '專案財務報表'); }
     loadDocExportLists();
   }
   if (name === 'attendance') {
@@ -6884,7 +6994,14 @@ async function npdConfirmCreate() {
     engineeringItems: S._npdDraft.engineeringItems,
   }, 30000);
   if (!res.success) { msg.textContent = '❌ ' + (res.error||'建立失敗'); msg.style.color = 'var(--red)'; return; }
-  toast(`✅ 專案已建立：${res.id}${res.stagingId ? '（銷貨明細已存入待確認暫存）' : ''}`);
+  if (res.salesError) {
+    // 專案已建立，但銷貨明細寫入失敗：不重複建立專案，請至專案頁用「補傳回簽」重新寫入
+    showWarnList([`專案 ${res.id} 已建立，但銷貨明細寫入失敗：${res.salesError}`, '請到專案頁按「📎 補傳回簽」重新上傳並寫入銷貨明細。']);
+    toast(`⚠️ 專案已建立：${res.id}（銷貨明細未寫入）`, 6000);
+  } else {
+    const n = res.sales ? (res.sales.equipmentIds.length + res.sales.stageIds.length + res.sales.engineeringItemIds.length) : 0;
+    toast(`✅ 專案已建立：${res.id}${n ? '（已寫入銷貨明細）' : ''}`);
+  }
   closeModal('newProjDocModal');
   loadProjectList(false);
 }
@@ -6898,13 +7015,18 @@ S._poDraft = { items: [] };
 // prefill: { projectId, items, vendorCode } 皆可省略；items 元素需含 itemName/spec/qty/unit/unitPrice/amount
 async function poOpenModal(prefill) {
   prefill = prefill || {};
-  S._poDraft = { items: (prefill.items || []).map(it => ({ ...it })) };
-  $('po-title').textContent = '🧾 新增採購單';
+  // 編輯模式：prefill.editId＝既有 PO 單號，帶入原內容；專案不可改（廠商、品項、日期、備註可改）
+  const editPo = prefill.editId ? (S._poList || []).find(x => x.id === prefill.editId) : null;
+  if (prefill.editId && !editPo) { toast('❌ 找不到這張採購單，請重新整理'); return; }
+  if (editPo) prefill = { projectId: editPo.projectId, vendorCode: editPo.vendorCode, items: editPo.items };
+  S._poDraft = { items: (prefill.items || []).map(it => ({ ...it })), editId: editPo ? editPo.id : '' };
+  $('po-title').textContent = editPo ? `✏️ 編輯採購單 ${editPo.id}` : '🧾 新增採購單';
   $('poMsg').textContent = '';
   $('po-note').value = '';
   if ($('po-vendor-ref')) $('po-vendor-ref').value = '';
-  $('po-order-date').value = '';
-  $('po-expected-date').value = '';
+  $('po-order-date').value = editPo ? (editPo.orderDate || '') : '';
+  $('po-expected-date').value = editPo ? (editPo.expectedDate || '') : '';
+  if (editPo) { $('po-note').value = editPo.note || ''; if ($('po-vendor-ref')) $('po-vendor-ref').value = editPo.vendorRef || ''; }
 
   const projSel = $('po-project');
   const projects = ProjectStore.list();
@@ -6920,9 +7042,50 @@ async function poOpenModal(prefill) {
   vendorSel.innerHTML = '<option value="">— 選擇協力廠商 —</option>' +
     vendors.map(v => `<option value="${esc(v.code)}">${esc(v.name)}</option>`).join('');
   vendorSel.value = prefill.vendorCode || '';
+  if (editPo && prefill.vendorCode && vendorSel.value !== prefill.vendorCode) { // 原廠商不在選單（例如已停用）時保留原代號
+    vendorSel.insertAdjacentHTML('beforeend', `<option value="${esc(prefill.vendorCode)}">${esc((S._vendorMap || {})[prefill.vendorCode] || prefill.vendorCode)}</option>`);
+    vendorSel.value = prefill.vendorCode;
+  }
 
   poRenderItems();
   openModal('poModal');
+}
+
+// 帳號I：採購單「沒有就新增廠商」快速新增。單據維護者只能新增（代號自動配號），不含匯款銀行／帳號；編輯、刪除仍在財務專區的廠商資料。
+function poQuickAddVendor() {
+  $('_poQvWrap')?.remove();
+  const wrap = document.createElement('div');
+  wrap.id = '_poQvWrap';
+  wrap.className = 'modal-wrap open';
+  wrap.innerHTML = `<div class="modal-box" style="max-width:380px">
+    <div style="font-weight:700;font-size:16px;margin-bottom:6px">➕ 新增協力廠商</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:12px">廠商代號自動配號；匯款資料請財務專區到「廠商資料」補齊。</div>
+    <div style="margin-bottom:10px"><label class="lbl">廠商名稱 <span style="color:var(--danger)">*</span></label><input class="inp" id="poqv-name"></div>
+    <div style="margin-bottom:10px"><label class="lbl">統一編號</label><input class="inp" id="poqv-tax" inputmode="numeric" maxlength="8" placeholder="8 碼數字"></div>
+    <div style="margin-bottom:10px"><label class="lbl">聯絡人</label><input class="inp" id="poqv-contact"></div>
+    <div style="margin-bottom:10px"><label class="lbl">電話</label><input class="inp" id="poqv-phone"></div>
+    <div id="poqv-msg" style="font-size:13px;min-height:18px;margin-bottom:6px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn btn-ghost btn-sm" onclick="$('_poQvWrap').remove()">取消</button>
+      <button class="btn btn-primary btn-sm" id="poqv-save" onclick="poQuickAddVendorSave()">儲存</button>
+    </div></div>`;
+  document.body.appendChild(wrap);
+}
+async function poQuickAddVendorSave() {
+  const name = $('poqv-name').value.trim(), taxId = $('poqv-tax').value.trim(), msg = $('poqv-msg');
+  if (!name) { msg.textContent = '⚠️ 請填寫廠商名稱'; msg.style.color = 'var(--red)'; return; }
+  if (taxId && !/^\d{8}$/.test(taxId)) { msg.textContent = '⚠️ 統一編號需為 8 碼數字'; msg.style.color = 'var(--red)'; return; }
+  $('poqv-save').disabled = true;
+  const res = await callGAS({ action:'saveVendorAdmin', lineId:S.user?.lineId??'', isNew:true, name, taxId, contact:$('poqv-contact').value.trim(), phone:$('poqv-phone').value.trim() });
+  if (!res.success) { $('poqv-save').disabled = false; msg.textContent = '❌ ' + (res.error || '新增失敗'); msg.style.color = 'var(--red)'; return; }
+  const vRes = await callGAS({ action:'searchVendors', lineId:S.user?.lineId??'' });
+  const sel = $('po-vendor');
+  if (sel && vRes.success) {
+    sel.innerHTML = '<option value="">— 選擇協力廠商 —</option>' + (vRes.vendors || []).map(v => `<option value="${esc(v.code)}">${esc(v.name)}</option>`).join('');
+    sel.value = res.code;
+  }
+  $('_poQvWrap')?.remove();
+  toast(`✅ 已新增廠商「${name}」`);
 }
 
 // 從「本期銷貨」勾選的設備/工程品項轉成採購單草稿——品名/數量/金額原樣帶入，
@@ -6998,13 +7161,13 @@ async function poSubmit() {
   if (!(await guardConfirm(poWarns))) return;
   msg.textContent = '儲存中...'; msg.style.color = 'var(--muted)';
   const res = await callGAS({
-    action: 'savePurchaseOrder', lineId: S.user?.lineId ?? '', isNew: true,
+    action: 'savePurchaseOrder', lineId: S.user?.lineId ?? '', isNew: !S._poDraft.editId, id: S._poDraft.editId || undefined,
     projectId, vendorCode,
     orderDate: $('po-order-date').value, expectedDate: $('po-expected-date').value,
     items: S._poDraft.items, note: $('po-note').value || '', vendorRef: $('po-vendor-ref')?.value || '',
   });
   if (!res.success) { msg.textContent = '❌ ' + (res.error||'儲存失敗'); msg.style.color = 'var(--red)'; return; }
-  toast(`✅ 採購單已建立：${res.id}`);
+  toast(S._poDraft.editId ? `✅ 已更新採購單 ${S._poDraft.editId}（已匯出的 PDF 需重新匯出才會是新內容）` : `✅ 採購單已建立：${res.id}`, S._poDraft.editId ? 5000 : undefined);
   _dirtyModals.delete('poModal');
   closeModal('poModal');
   if ($('fin-po-body') && typeof loadDocExportLists === 'function') loadDocExportLists();
@@ -7433,9 +7596,9 @@ function renderProjectList(rawRows) {
         <span style="font-size:12px;color:var(--muted);white-space:nowrap">${p.effectDate||'—'} ~ ${p.closeDate||'—'}</span>
         <div style="display:flex;gap:8px;margin-left:auto;flex-wrap:wrap" onclick="event.stopPropagation()">
           <button class="btn btn-ghost btn-sm" onclick="openProjectDetailNewTab('${p.id}','projEdit')">✏️ 專案編輯</button>
-          <button class="btn btn-ghost btn-sm" onclick="openProjectDetailNewTab('${p.id}','projSales')">💰 銷貨</button>
-          <button class="btn btn-ghost btn-sm" onclick="openProjectDetailNewTab('${p.id}','projPurchase')">🧾 採購</button>
-          <button class="btn btn-ghost btn-sm" onclick="openProjectDetailNewTab('${p.id}','projReceipt')">📥 進貨</button>
+          ${hasDocsPerm() ? `<button class="btn btn-ghost btn-sm" onclick="openProjectDetailNewTab('${p.id}','projSales')">💰 銷貨</button>` : ''}
+          ${hasDocsPerm() ? `<button class="btn btn-ghost btn-sm" onclick="openProjectDetailNewTab('${p.id}','projPurchase')">🧾 採購</button>` : ''}
+          ${hasDocsPerm() ? `<button class="btn btn-ghost btn-sm" onclick="openProjectDetailNewTab('${p.id}','projReceipt')">📥 進貨</button>` : ''}
           <button class="btn btn-danger btn-sm" onclick="doDeleteProject('${p.id}','${esc(p.name)}')">🗑</button>
         </div>
       </div>
@@ -7775,8 +7938,14 @@ const pjBlankClientPeriod = () => ({
 });
 const pjBlankVendorPeriod = () => ({
   label:'', amount:0,
-  invAccepted:false, invReceived:false, invReceivedDate:'', vendorPaid:false, vendorPayDate:'',
+  invAccepted:false, invReceived:false, invReceivedDate:'', invInfo:'', vendorPaid:false, vendorPayDate:'',
 });
+// 帳號F：協力廠商「發票資訊」invInfo（字串，格式自由，例：1014/FE04109299/48200＝日期／發票號碼／金額，不強制解析，上限 100 字）。
+// 舊資料只有 invReceivedDate 時，invInfo 為空就拿舊日期當備用顯示與判斷；儲存時不再更新 invReceivedDate，但已有值保留。
+// 所有「是否有發票日期／資訊」的判斷與「已完成」口徑一律走這兩個函式，避免各處口徑不一致。
+const pjInvInfo    = c => String((c && (c.invInfo || c.invReceivedDate)) || '').trim();
+const pjVendorDone = c => !!(c && c.invReceived && pjInvInfo(c) && c.vendorPayDate); // 已完成＝有發票資訊(或舊日期)＋已收發票＋有付款日期
+const pjTrunc      = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n) + '…' : t; };
 
 async function loadProjectsForBoard(_isRetry) {
   const board = $('projBoard');
@@ -7859,6 +8028,8 @@ function pjClientCard(c, opts) {
   let invBadge;
   if (c.invoiced) {
     invBadge = `<span class="badge bd-blue">📄 已開發票${c.invoiceDate?' '+c.invoiceDate:''}</span>`;
+  } else if (c.cashReqAt) {
+    invBadge = `<span class="badge bd-blue" style="cursor:default" title="業主不開發票，已申請現金收款（${esc(c.cashReqAt)}）；收款請至財務專區待開發票列表更新">💵 已申請現金收款</span>`;
   } else if (c.accepted || c.paid) {
     // item8: 驗收完成(accepted)後 → 待開發票（不可點，由財務填）
     invBadge = `<span class="badge bd-orange" style="cursor:default" title="請至財務專區填寫開票日期">📄 待開發票</span>`;
@@ -7876,8 +8047,8 @@ function pjClientCard(c, opts) {
     // item6-2: 曾選擇「待查帳」儲存過，與初始的「待收款」做視覺區分，避免使用者誤以為儲存沒生效
     payBadge = `<span class="badge bd-orange" style="cursor:default"
       title="收款狀態請至財務專區的待開發票列表更新">💰 待查帳</span>`;
-  } else if (c.accepted || c.invoiced) {
-    // item8: 驗收完成後 → 待收款（可點）
+  } else if (c.accepted || c.invoiced || c.cashReqAt) {
+    // item8: 驗收完成後 → 待收款（可點）；帳號E：已申請現金收款也算待收款
     payBadge = `<span class="badge bd-orange" style="cursor:default"
       title="收款狀態請至財務專區的待開發票列表更新">💰 待收款</span>`;
   } else {
@@ -7945,7 +8116,7 @@ function pjVendorCard(c, opts) {
   if (c.invReceived) {
     invBadge = `<span class="badge bd-blue" style="cursor:pointer"
       onclick="pjEditVendorInv('${opts.projectId}',${opts.vendorIndex},${opts.periodIndex})"
-      title="點擊編輯收發票狀態">🧾 已收發票${c.invReceivedDate?' '+c.invReceivedDate:''} ✎</span>`;
+      title="${esc('點擊編輯收發票狀態' + (pjInvInfo(c) ? '：' + pjInvInfo(c) : ''))}">🧾 已收發票${pjInvInfo(c) ? ' ' + esc(pjTrunc(pjInvInfo(c), 18)) : ''} ✎</span>`;
   } else if (c.invAccepted || c.vendorPaid) {
     // item12: 驗收完成(invAccepted)後 → 待收發票（可點）；儲存值仍是 invReceived 布林，只改顯示文字
     invBadge = `<span class="badge bd-orange" style="cursor:pointer"
@@ -8014,9 +8185,20 @@ async function pjLoadDocStatus(pid) {
 }
 
 function pjClientDocButtons(pid, pi) {
+  const _c = (ProjectStore.find(pid)?.client || [])[pi] || {};
   const inv = pjDocSaved('invoiceReq', pid, -1, pi), clm = pjDocSaved('claim', pid, -1, pi);
+  // 帳號E：現金收款申請單與發票申請單同一期互斥
+  if (_c.cashReqAt && !inv && !_c.invoiceReqAt && !_c.invoiced) {
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+      <span class="badge bd-blue">💵 已申請現金收款 ${esc(_c.cashReqAt)}</span>
+      ${_c.cashReqUrl ? `<a class="btn btn-ghost btn-sm" href="${esc(_c.cashReqUrl)}" target="_blank">📄 現金收款申請單PDF</a>` : ''}
+    </div>`;
+  }
+  const cashBtn = (!inv && !_c.invoiceReqAt && !_c.invoiced)
+    ? `<button class="btn btn-secondary btn-sm" onclick="pjOpenCashReceipt('${pid}',${pi})" title="業主不開發票時使用；到本期銷貨勾選品項後產生">💵 現金收款申請單</button>` : '';
   return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
     <button class="btn ${inv ? 'btn-ghost' : 'btn-primary'} btn-sm" onclick="pjOpenDoc('invoiceReq','${pid}',-1,${pi})">${inv ? '✏️ 開立發票申請單' : '📄 開立發票申請單'}</button>
+    ${cashBtn}
     ${inv ? `<button class="btn ${clm ? 'btn-ghost' : 'btn-primary'} btn-sm" onclick="pjOpenDoc('claim','${pid}',-1,${pi})">${clm ? '✏️ 請款單' : '🧾 請款單'}</button>` : ''}
   </div>`;
 }
@@ -8027,6 +8209,8 @@ function pjVendorDocButtons(pid, vi, pi) {
 
 // 入口：開新分頁（同一份文件重複點會重用同一分頁）
 function pjOpenDoc(type, pid, vi, pi) { openProjectDetailNewTab(pid, 'projDoc', [type, vi, pi]); }
+// 帳號E：期款卡片的「現金收款申請單」→ 開本期銷貨頁並直接進入勾選品項流程（同銷貨明細工具列的按鈕）
+function pjOpenCashReceipt(pid, pi) { openProjectDetailNewTab(pid, 'projPeriod', [Number(pi), 'cash']); }
 
 // 新分頁內：載入文件並顯示在頁面上
 async function pjRenderDocPage(pid, type, vi, pi) {
@@ -8379,6 +8563,7 @@ async function pgPrintValuation() {
 
 // ── 專案 tab：唯讀展示 ──────────────────────────────────────
 function renderProjectBoard() {
+  osrCheckLegacyStaging(); // 帳號G：財務專區才會顯示「有 N 筆舊暫存待遷移」
   const board   = $('projBoard');
   const dispEl  = $('proj-current-display');
   const switchWrap = $('proj-switch-fd-wrap');
@@ -8460,7 +8645,7 @@ function pjRenderDetail(p) {
   const paidAmt    = clientItems.reduce((s,c)=>s+((!!c.invoiceDate && c.invoiced && c.paid && !!c.payDate)?Number(c.amount||0)-Number(c.prepayDeduct||0):0),0);
   const vendorPaidAmt = vendors.reduce((s,v)=>{
     // item5: 與協力廠商端進度條口徑一致，僅計入「已完成」（發票日期+已收票+付款日期）的期款
-    return s + (v.periods||[]).reduce((t,c)=>t+((c.invReceived && !!c.invReceivedDate && !!c.vendorPayDate)?Number(c.amount||0):0),0);
+    return s + (v.periods||[]).reduce((t,c)=>t+(pjVendorDone(c)?Number(c.amount||0):0),0);
   },0);
   const expAmt      = expenseAmt || 0;
   // item3: 淨利分子/分母 — 不再計入預收款，預收款已透過業主端區塊的紫色 badge 顯示，
@@ -8511,9 +8696,9 @@ function pjRenderDetail(p) {
         <div style="font-weight:700">🏢 業主端
           <span style="color:var(--muted);font-size:13px;font-weight:400;margin-left:6px">
             ${clientDone}/${clientItems.length} 期</span>
-          <button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="event.stopPropagation();pjOpenSalesStaging('${p.id}')">📦 銷貨暫存</button>
-          <button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="event.stopPropagation();openProjectDetailNewTab('${p.id}','projSales')">💰 銷貨明細</button>
-          <button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="event.stopPropagation();openProjectDetailNewTab('${p.id}','projProgress')">📊 進度與估驗</button>
+          ${osrCanWrite() ? `<button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="event.stopPropagation();osrPick('${p.id}')">📎 補傳回簽</button>` : ''}
+          ${hasDocsPerm() ? `<button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="event.stopPropagation();openProjectDetailNewTab('${p.id}','projSales')">💰 銷貨明細</button>` : ''}
+          ${hasDocsPerm() ? `<button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="event.stopPropagation();openProjectDetailNewTab('${p.id}','projProgress')">📊 進度與估驗</button>` : ''}
         </div>
         <div style="font-weight:800;font-family:monospace">$${clientDoneAmt.toLocaleString()} / $${clientTotal.toLocaleString()}</div>
       </div>
@@ -8536,21 +8721,21 @@ function pjRenderDetail(p) {
   // item5: 協力廠商端標題旁顯示「已完成付款總額 / 合約總額」，已完成定義同各協力廠商卡片（三條件皆滿足）
   const vendorTotalDoneAmt = vendors.reduce((s,v)=>{
     return s + (v.periods||[]).reduce((t,c)=>
-      t + ((c.invReceived && !!c.invReceivedDate && !!c.vendorPayDate) ? Number(c.amount||0) : 0), 0);
+      t + (pjVendorDone(c) ? Number(c.amount||0) : 0), 0);
   },0);
   const vendorHtml = `<div style="margin-bottom:18px">
     <div style="font-weight:700;font-size:15px;margin-bottom:8px">🚚 協力廠商端
       <span style="font-size:12px;color:var(--muted);font-weight:400;margin-left:6px">
         $${vendorTotalDoneAmt.toLocaleString()} / $${vendorTotal.toLocaleString()}</span>
-      <button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="openProjectDetailNewTab('${p.id}','projPurchase')">🧾 採購</button>
-      <button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="openProjectDetailNewTab('${p.id}','projReceipt')">📥 進貨</button></div>
+      ${hasDocsPerm() ? `<button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="openProjectDetailNewTab('${p.id}','projPurchase')">🧾 採購</button>` : ''}
+      ${hasDocsPerm() ? `<button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="openProjectDetailNewTab('${p.id}','projReceipt')">📥 進貨</button>` : ''}</div>
     ${!vendors.length
       ? '<div style="color:var(--muted);font-size:13px">尚無協力廠商</div>'
       : vendors.map((v,vi)=>{
           const periods = v.periods || [];
           // item5: 「已完成」定義 = 1.有發票(收票)日期 2.已收票 3.有付款日期，三者皆滿足才計入進度與已完成金額
           // （此判斷取代先前「只看收票、與付款狀態保持獨立」的設計，依最新需求改為三條件並列）
-          const isVendorDone = (c) => c.invReceived && !!c.invReceivedDate && !!c.vendorPayDate;
+          const isVendorDone = pjVendorDone; // 帳號F：與已完成金額、財務專區同一口徑
           const done    = periods.filter(isVendorDone).length;
           const total   = periods.length;
           const pct     = total ? Math.round(done/total*100) : 0;
@@ -8702,22 +8887,23 @@ async function pjRenderClientPay(projectId, periodIndex) {
   wrap.id = '_salesPeriodWrap';
   wrap.className = 'modal-wrap open';
   const payStatus = c.paid ? '已收款' : (c.underReview ? '待查帳' : '待收款');
+  const payLock = hasFinancePerm() ? '' : 'disabled'; // 帳號I：收款狀態僅財務專區可更新（單據維護者唯讀）
   wrap.innerHTML = `<div class="modal-box" style="max-width:980px;max-height:94vh;overflow-y:auto">
     <div style="font-weight:700;font-size:17px;margin-bottom:16px">${esc(c.label||'期款')} — 收款與本期銷貨</div>
     <div class="fg2" style="margin-bottom:14px">
       <div>
         <label class="lbl">收款狀態</label>
-        <select class="inp" id="sp-pay-status">
+        <select class="inp" id="sp-pay-status" ${payLock}>
           ${['待收款','已收款','待查帳'].map(o=>`<option${o===payStatus?' selected':''}>${o}</option>`).join('')}
         </select>
       </div>
       <div>
         <label class="lbl">收款日期</label>
-        <input type="date" class="inp" id="sp-pay-date" value="${esc(c.payDate||'')}">
+        <input type="date" class="inp" id="sp-pay-date" value="${esc(c.payDate||'')}" ${payLock}>
       </div>
     </div>
     <div style="display:flex;justify-content:flex-end;margin-bottom:20px">
-      <button class="btn btn-primary btn-sm" onclick="spSavePayStatus('${projectId}',${idx})">💾 儲存收款狀態</button>
+      ${payLock ? '<span style="font-size:12px;color:var(--muted);margin-right:auto">收款狀態僅財務專區可更新</span>' : `<button class="btn btn-primary btn-sm" onclick="spSavePayStatus('${projectId}',${idx})">💾 儲存收款狀態</button>`}
     </div>
     <div style="border-top:1px solid var(--border);padding-top:16px">
       <div style="font-weight:700;font-size:15px;margin-bottom:10px">📦 本期銷貨</div>
@@ -8767,302 +8953,174 @@ async function spSavePayStatus(projectId, periodIndex) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// 銷貨暫存（SalesStaging）覆核 — 業主回簽合約 OCR 解析出的
-// 設備明細／工程期別，先進這裡待確認，財務在這裡覆核/修改後才正式落到
-// SalesEquipment／SalesProject（呼叫既有的 confirmSalesStaging）。
-// 暫存是「整個專案」層級的（一份合約可能涉及多期收款），不像本期銷貨限定單一期別，
-// 所以入口放在專案卡片（業主端）上，不綁單一期款彈窗。
+// 【帳號G】既有專案「補傳業主回簽」：辨識 → 覆核 → 確認即直接寫入銷貨明細（不再經過暫存）
+//   - 多檔（≤5）：每份各打一次 parseOwnerSignedProjectDoc（同時進行），再用 mergeOwnerSignedProjectDocs 整合
+//   - 與既有明細「品名相同且金額相同」者標示「已存在」並預設略過，可取消勾選＝仍要新增
+//   - 舊暫存（SalesStaging）遷移提示：僅財務專區看得到
 // ══════════════════════════════════════════════════════════════
+S._osr = S._osr || { projectId: '', eq: [], ei: [], st: [] };
 
-// 暫存資料的可變編輯狀態，key 為暫存單號，value 為 { equipmentItems, engineeringStages }
-S._stagingEdit = S._stagingEdit || {};
+function osrCanWrite() { return hasPermission('財務專區') || hasPermission('單據維護'); }
 
-function pjOpenSalesStaging(projectId) { openProjectDetailNewTab(projectId, 'projStaging'); }
-
-async function pjRenderSalesStaging(projectId) {
-  const wrap = document.createElement('div');
-  wrap.id = '_stagingWrap';
-  wrap.className = 'modal-wrap open';
-  wrap.innerHTML = `<div class="modal-box" style="max-width:980px;max-height:94vh;overflow-y:auto">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px">
-      <div style="font-weight:700;font-size:17px">📦 銷貨暫存覆核</div>
-      <div>
-        <input type="file" id="staging-upload-file" accept="application/pdf,image/jpeg,image/png,image/webp"
-          style="display:none" onchange="onStagingFileSelected(event)">
-        <button class="btn btn-secondary btn-sm" id="staging-upload-btn" onclick="$('staging-upload-file').click()">📎 上傳業主回簽合約辨識</button>
-      </div>
-    </div>
-    <div id="staging-upload-status" style="font-size:13px;color:var(--muted);margin-bottom:8px"></div>
-    <div id="staging-body"><div style="text-align:center;color:var(--muted);padding:20px"><span class="pm-spin-s"></span>載入中...</div></div>
-    <div style="display:flex;justify-content:flex-end;margin-top:18px">
-      <span id="staging-target-wrap" style="margin-right:auto"></span>
-      <button class="btn btn-ghost" onclick="pmLeavePage()">關閉</button>
-      <button class="btn btn-ghost" id="staging-save-btn" style="display:none" onclick="stagingSaveDraft(S._stagingActive)">💾 儲存修改</button>
-      <button class="btn btn-primary" id="staging-confirm-btn" style="display:none" onclick="stagingConfirm(S._stagingActive)">✅ 確認新增</button>
-    </div>
-  </div>`;
-  presentModalWrap(wrap);
-  S._stagingProjectId = projectId;
-  await stagingReload();
+function osrPick(projectId) {
+  S._osr = { projectId, eq: [], ei: [], st: [] };
+  const inp = $('osrFile');
+  if (inp) inp.click();
 }
 
-// 這是「幫既有專案」上傳業主回簽合約，重新辨識/新增一筆待確認的銷貨明細暫存
-async function onStagingFileSelected(event) {
-  const file = event.target.files?.[0];
+// 比對用鍵：NFKC、去空白、小寫；金額四捨五入到整數
+function _osrNameKey(s) { return String(s ?? '').normalize('NFKC').replace(/\s+/g, '').toLowerCase(); }
+function _osrAmt(v) { return Math.round(Number(v) || 0); }
+
+async function onOsrFileSelected(event) {
+  const files = Array.from(event.target.files || []);
   event.target.value = '';
-  if (!file) return;
+  if (!files.length) return;
+  const projectId = S._osr.projectId;
+  if (!projectId) return;
+  if (files.length > 5) { toast('❌ 一次最多上傳 5 份'); return; }
   const allowed = ['application/pdf','image/jpeg','image/png','image/webp'];
-  if (!allowed.includes(file.type)) { toast('❌ 僅支援 PDF/JPEG/PNG/WebP'); return; }
-  const status = $('staging-upload-status');
-  const btn = $('staging-upload-btn');
-  if (btn) btn.disabled = true;
-  if (status) status.textContent = '🔎 AI 辨識中，請稍候...';
+  const bad = files.find(f => !allowed.includes(f.type));
+  if (bad) { toast(`❌ ${bad.name} 格式不支援（僅 PDF/JPEG/PNG/WebP）`); return; }
+  toast(`🔎 AI 辨識中${files.length > 1 ? `（共 ${files.length} 份）` : ''}，請稍候...`, 8000);
   try {
-    const base64 = await toBase64(file); // 不能用 normalizeFileForUpload：那支會把 PDF 轉成 JPEG，這裡要保留原始 PDF
-    const res = await callGAS({
-      action: 'uploadOwnerSignedDoc', lineId: S.user?.lineId ?? '', projectId: S._stagingProjectId,
-      fileName: file.name, mimeType: file.type, base64,
-    }, 90000);
-    if (!res.success) throw new Error(res.error || '辨識失敗');
-    if (status) status.textContent = '';
-    toast('✅ 辨識完成，請於下方覆核');
-    await stagingReload();
-  } catch (e) {
-    if (status) status.textContent = '';
-    toast('❌ ' + e.message);
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function stagingReload() {
-  const body = $('staging-body');
-  if (!body) return;
-  const res = await callGAS({ action:'getSalesStaging', lineId:S.user?.lineId??'', projectId:S._stagingProjectId });
-  if (!res.success) {
-    body.innerHTML = `<div style="color:var(--danger);font-size:13px">載入失敗：${esc(res.error||'')} <button class="btn btn-ghost btn-sm" onclick="stagingReload()">🔄 重試</button></div>`;
-    return;
-  }
-  const rows = (res.rows || []).sort((a,b) => (b.createdAt||'').localeCompare(a.createdAt||''));
-  S._stagingRows = rows;
-  rows.forEach(r => {
-    // 只有「待確認」才需要可編輯狀態；已確認/已捨棄的直接顯示唯讀
-    if (r.status === '待確認' && !S._stagingEdit[r.id]) {
-      S._stagingEdit[r.id] = {
-        equipmentItems:    JSON.parse(JSON.stringify(r.equipmentItems || [])),
-        engineeringStages: JSON.parse(JSON.stringify(r.engineeringStages || [])),
-        engineeringItems:  JSON.parse(JSON.stringify(r.engineeringItems || [])),
-      };
+    const settled = await Promise.allSettled(files.map(async file => {
+      const base64 = await toBase64(file);
+      const res = await callGAS({
+        action: 'parseOwnerSignedProjectDoc', lineId: S.user?.lineId ?? '',
+        fileName: file.name, mimeType: file.type, base64,
+      }, 120000);
+      if (!res.success) throw new Error(res.error || '辨識失敗');
+      return res;
+    }));
+    const okRes = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
+    const failed = settled.map((r, i) => r.status === 'rejected' ? `${files[i].name}：${r.reason?.message || r.reason}` : null).filter(Boolean);
+    if (!okRes.length) throw new Error(failed.join('\n') || '辨識失敗');
+    if (failed.length && !await showConfirm(`以下檔案辨識失敗：\n${failed.join('\n')}\n\n要只用其餘 ${okRes.length} 份繼續嗎？（失敗檔案的內容不會寫入）`, { title: '⚠️ 部分檔案辨識失敗', okLabel: '只用其餘檔案繼續', okClass: 'btn-primary' })) return;
+    let merged = okRes[0];
+    if (okRes.length > 1) {
+      merged = await callGAS({ action: 'mergeOwnerSignedProjectDocs', lineId: S.user?.lineId ?? '', results: okRes }, 60000);
+      if (!merged.success) throw new Error(merged.error || '整合失敗');
     }
-  });
-  body.innerHTML = rows.length
-    ? rows.map(stagingRenderCard).join('')
-    : '<div style="color:var(--muted);font-size:13px;padding:20px;text-align:center">目前沒有暫存資料</div>';
-  // 底部固定按鈕作用於「目前處理的暫存單」：預設最新一筆待確認；有多筆待確認時可用下拉切換
-  const pending = rows.filter(r => r.status === '待確認');
-  if (!pending.some(r => r.id === S._stagingActive)) S._stagingActive = pending[0]?.id || null;
-  stagingUpdateFooter(pending);
+    await osrOpenReview(projectId, merged);
+  } catch (e) {
+    toast('❌ ' + e.message);
+  }
 }
-function stagingUpdateFooter(pending) {
-  pending = pending || (S._stagingRows || []).filter(r => r.status === '待確認');
-  const has = pending.length > 0;
-  ['staging-save-btn', 'staging-confirm-btn'].forEach(id => { const b = $(id); if (b) b.style.display = has ? '' : 'none'; });
-  const w = $('staging-target-wrap');
-  if (w) w.innerHTML = pending.length > 1
-    ? `<label style="font-size:12px;color:var(--muted)">處理：<select class="inp" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px" onchange="S._stagingActive=this.value">
-        ${pending.map(r => `<option value="${esc(r.id)}"${r.id === S._stagingActive ? ' selected' : ''}>${esc(r.id)}　${esc((r.createdAt || '').slice(0, 16))}</option>`).join('')}</select></label>`
+
+async function osrOpenReview(projectId, parsed) {
+  // 先讀既有明細做重複比對
+  const det = await callGAS({ action: 'getSalesDetail', lineId: S.user?.lineId ?? '', projectId });
+  if (!det.success) { toast('❌ 讀取既有銷貨明細失敗：' + (det.error || '')); return; }
+  if (parsed.taxWarnings?.length) showWarnList(parsed.taxWarnings);
+  const eqKeys = new Set((det.equipment || []).map(x => _osrNameKey(x.item) + '|' + _osrAmt(x.amount)));
+  const eiKeys = new Set((det.engineeringItems || []).map(x => _osrNameKey(x.item) + '|' + _osrAmt(x.amount)));
+  const stKeys = new Set((det.stages || []).map(x => _osrNameKey(x.stageLabel) + '|' + _osrAmt(x.contractAmount)));
+  const eq = (parsed.equipmentItems || []).map(x => ({ ...x }));
+  const ei = (parsed.engineeringItems || []).map(x => ({ ...x }));
+  const st = (parsed.engineeringStages || []).map(x => ({ ...x }));
+  eq.forEach(x => { x._exists = eqKeys.has(_osrNameKey(x.itemName) + '|' + _osrAmt(x.amount)); x._skip = x._exists; });
+  ei.forEach(x => { x._exists = eiKeys.has(_osrNameKey(x.itemName) + '|' + _osrAmt(x.amount)); x._skip = x._exists; });
+  st.forEach(x => { x._exists = stKeys.has(_osrNameKey(x.stageLabel) + '|' + _osrAmt(x.contractAmount)); x._skip = x._exists; });
+  S._osr = { projectId, eq, ei, st, ownerSigned: parsed.ownerSigned };
+  const p = (ProjectStore.list() || []).find(x => x.id === projectId);
+  $('osr-title').textContent = `📎 補傳業主回簽 — ${projectId}　${p?.name || ''}`;
+  $('osr-sign-warning').style.display = parsed.ownerSigned === false ? '' : 'none';
+  $('osrMsg').textContent = '';
+  osrRenderRows();
+  openModal('osrModal');
+}
+
+function osrRenderRows() {
+  const o = S._osr;
+  const dupN = [...o.eq, ...o.ei, ...o.st].filter(x => x._exists).length;
+  $('osr-dup-hint').innerHTML = dupN
+    ? `<div style="background:rgba(245,158,11,.12);color:#b45309;padding:8px 12px;border-radius:8px;font-size:13px;margin-bottom:12px">⚠️ 有 ${dupN} 筆與此專案既有銷貨明細「品名＋金額相同」，已標示「已存在」並預設略過；若確定要重複新增，請取消勾選該列的「略過」。</div>`
     : '';
+  const skipCell = (kind, i, x) => `<td style="text-align:center;white-space:nowrap">
+      ${x._exists ? '<span class="badge bd-orange" style="margin-right:4px">已存在</span>' : ''}
+      <label style="font-size:12px"><input type="checkbox" ${x._skip ? 'checked' : ''} onchange="osrSkip('${kind}',${i},this.checked)"> 略過</label></td>`;
+  const dim = x => x._skip ? ' style="opacity:.5"' : '';
+  const inp = (kind, i, key, val, type, ph) => `<input ${type === 'number' ? 'type="number" ' : ''}class="inp" style="font-size:13px;padding:4px 6px" value="${esc(val ?? '')}"${ph ? ` placeholder="${ph}"` : ''} onchange="osrSet('${kind}',${i},'${key}',this.value)">`;
+  $('osr-eq-body').innerHTML = o.eq.map((x, i) => `<tr${dim(x)}>${skipCell('eq', i, x)}
+    <td>${inp('eq', i, 'itemName', x.itemName)}</td><td>${inp('eq', i, 'spec', x.spec)}</td>
+    <td>${inp('eq', i, 'qty', x.qty, 'number')}</td><td>${inp('eq', i, 'unit', x.unit)}</td>
+    <td>${inp('eq', i, 'unitPrice', x.unitPrice, 'number')}</td><td>${inp('eq', i, 'amount', x.amount, 'number')}</td></tr>`).join('')
+    || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:12px">（無設備項目）</td></tr>';
+  $('osr-ei-body').innerHTML = o.ei.map((x, i) => `<tr${dim(x)}>${skipCell('ei', i, x)}
+    <td>${inp('ei', i, 'itemName', x.itemName)}</td>
+    <td><select class="inp" style="font-size:13px;padding:4px 6px" onchange="osrSet('ei',${i},'trackBy',this.value)">
+      <option value="qty"${x.trackBy !== 'percent' ? ' selected' : ''}>數量制</option><option value="percent"${x.trackBy === 'percent' ? ' selected' : ''}>百分比制</option></select></td>
+    ${x.trackBy === 'percent'
+      ? '<td colspan="3" style="font-size:12px;color:var(--muted);text-align:center">一次性（1式）</td>'
+      : `<td>${inp('ei', i, 'qty', x.qty, 'number')}</td><td>${inp('ei', i, 'unit', x.unit)}</td><td>${inp('ei', i, 'unitPrice', x.unitPrice, 'number')}</td>`}
+    <td>${inp('ei', i, 'amount', x.amount, 'number')}</td></tr>`).join('')
+    || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:12px">（無工程項目）</td></tr>';
+  $('osr-st-body').innerHTML = o.st.map((x, i) => `<tr${dim(x)}>${skipCell('st', i, x)}
+    <td>${inp('st', i, 'stageLabel', x.stageLabel)}</td><td>${inp('st', i, 'percent', x.percent, 'number')}</td>
+    <td>${inp('st', i, 'contractAmount', x.contractAmount, 'number', '需人工填')}</td></tr>`).join('')
+    || '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:12px">（無工程期別）</td></tr>';
 }
 
-function stagingRenderCard(r) {
-  const statusBadge = r.status === '待確認' ? '<span class="badge bd-orange">待確認</span>'
-    : r.status === '已確認' ? '<span class="badge bd-green">已確認</span>'
-    : '<span class="badge bd-muted">已捨棄</span>';
-  const meta = `<div style="font-size:12px;color:var(--muted);margin:4px 0">
-    ${esc(r.id)}　建立人：${esc(r.createdBy||'')}　${esc(r.createdAt||'')}
-    ${r.sourceFileName ? `　來源：${esc(r.sourceFileName)}` : ''}
-    ${r.status !== '待確認' ? `　確認人：${esc(r.confirmedBy||'')}　${esc(r.confirmedAt||'')}` : ''}
-  </div>`;
-
-  if (r.status !== '待確認') {
-    // 已確認/已捨棄：唯讀顯示，不再提供編輯
-    const eqLines = (r.equipmentItems||[]).map(it =>
-      `${esc(it.itemName)}${it.spec?`(${esc(it.spec)})`:''} x${it.qty}${esc(it.unit||'')} $${Number(it.amount).toLocaleString()}`
-    ).join('、') || '（無）';
-    const stLines = (r.engineeringStages||[]).map(st =>
-      `${esc(st.stageLabel)} ${st.percent}%${st.contractAmount!=null?` $${Number(st.contractAmount).toLocaleString()}`:''}`
-    ).join('、') || '（無）';
-    const eiLines = (r.engineeringItems||[]).map(it =>
-      `${esc(it.itemName)}${it.trackBy==='qty'?` x${it.qty}${esc(it.unit||'')}`:'（一次性）'} $${Number(it.amount).toLocaleString()}`
-    ).join('、') || '（無）';
-    return `<div style="padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <div style="font-weight:700">${esc(r.extractedProjectName||'')}</div>${statusBadge}
-      </div>
-      ${meta}
-      <div style="font-size:13px;margin-top:6px">設備：${eqLines}</div>
-      <div style="font-size:13px;margin-top:4px">工程項目：${eiLines}</div>
-      <div style="font-size:13px;margin-top:4px">工程期別：${stLines}</div>
-    </div>`;
-  }
-
-  // 對應收款期別下拉選單用的期別清單；專案沒有 client 期款時給空陣列，
-  // select 只會剩「未指定」一個選項，不會壞掉
-  const p = ProjectStore.find(S._stagingProjectId);
-  const periods = (p?.client || []).map((c, i) => ({ i, label: c.label || `第${i+1}期` }));
-
-  const edit = S._stagingEdit[r.id] || { equipmentItems: [], engineeringStages: [], engineeringItems: [] };
-  // 欄位：每個輸入框都在表頭欄位下，不再只靠 placeholder（填了資料就看不到說明）
-  const cell = (fn, id, i, field, val, opt = {}) =>
-    `<td><input ${opt.num ? 'type="number"' : ''} class="inp" style="min-width:${opt.w || 80}px;padding:6px 8px;font-size:13px${opt.num ? ';text-align:right' : ''}" value="${esc(val ?? '')}" onchange="${fn}('${id}',${i},'${field}',this.value)"></td>`;
-  const th = (t, w) => `<th style="white-space:nowrap${w ? ';width:' + w : ''}">${t}</th>`;
-  const tbl = (head, rows) => `<div style="overflow-x:auto"><table class="tbl" style="min-width:640px;font-size:13px"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
-  const del = (fn, id, i) => `<td style="width:44px"><button class="btn btn-danger btn-sm" onclick="${fn}('${id}',${i})" title="刪除此列">🗑</button></td>`;
-
-  const eqRowsHtml = edit.equipmentItems.length ? tbl(
-    th('品項（名稱）') + th('規格／型號') + th('數量', '80px') + th('單位', '70px') + th('單價', '110px') + th('金額', '110px') + '<th></th>',
-    edit.equipmentItems.map((it, i) => `<tr>${cell('stagingSetEq', r.id, i, 'itemName', it.itemName, { w: 160 })}${cell('stagingSetEq', r.id, i, 'spec', it.spec, { w: 130 })}
-      ${cell('stagingSetEq', r.id, i, 'qty', it.qty, { num: 1, w: 60 })}${cell('stagingSetEq', r.id, i, 'unit', it.unit, { w: 50 })}
-      ${cell('stagingSetEq', r.id, i, 'unitPrice', it.unitPrice, { num: 1, w: 90 })}${cell('stagingSetEq', r.id, i, 'amount', it.amount, { num: 1, w: 90 })}${del('stagingRemoveEq', r.id, i)}</tr>`).join('')) : '';
-
-  const eiRowsHtml = edit.engineeringItems.length ? tbl(
-    th('工項名稱') + th('計價方式', '120px') + th('數量', '80px') + th('單位', '70px') + th('單價', '110px') + th('比例', '70px') + th('小計', '110px') + '<th></th>',
-    edit.engineeringItems.map((it, i) => {
-      const pct = it.trackBy === 'percent';
-      return `<tr>${cell('stagingSetEi', r.id, i, 'itemName', it.itemName, { w: 180 })}
-      <td><select class="inp" style="padding:6px 8px;font-size:13px" onchange="stagingSetEi('${r.id}',${i},'trackBy',this.value)">
-        <option value="qty"${!pct ? ' selected' : ''}>數量制</option><option value="percent"${pct ? ' selected' : ''}>百分比制</option></select></td>
-      ${pct ? '<td colspan="3" style="color:var(--muted);font-size:12px;text-align:center">一次性（1式），無數量／單價</td>'
-            : cell('stagingSetEi', r.id, i, 'qty', it.qty ?? '', { num: 1, w: 60 }) + cell('stagingSetEi', r.id, i, 'unit', it.unit, { w: 50 }) + cell('stagingSetEi', r.id, i, 'unitPrice', it.unitPrice, { num: 1, w: 90 })}
-        <td id="stg-ratio-${r.id}-${i}" style="text-align:right;font-size:13px">${pct ? eiRatioText(it.amount, edit.engineeringItems.reduce((t, x) => t + (Number(x.amount) || 0), 0)) : '—'}</td>
-      ${cell('stagingSetEi', r.id, i, 'amount', it.amount, { num: 1, w: 90 })}${del('stagingRemoveEi', r.id, i)}</tr>`;
-    }).join('')) : '';
-
-  const stRowsHtml = edit.engineeringStages.length ? tbl(
-    th('期別名稱') + th('百分比 %', '100px') + th('試算金額', '120px') + th('對應收款期別', '150px') + '<th></th>',
-    edit.engineeringStages.map((st, i) => `<tr>${cell('stagingSetSt', r.id, i, 'stageLabel', st.stageLabel, { w: 160 })}
-      ${cell('stagingSetSt', r.id, i, 'percent', st.percent, { num: 1, w: 70 })}${cell('stagingSetSt', r.id, i, 'contractAmount', st.contractAmount ?? '', { num: 1, w: 100 })}
-      <td><select class="inp" style="padding:6px 8px;font-size:13px" onchange="stagingSetSt('${r.id}',${i},'clientPeriodIdx',this.value)">
-        <option value=""${(st.clientPeriodIdx == null || st.clientPeriodIdx === '') ? ' selected' : ''}>未指定</option>
-        ${periods.map(pd => `<option value="${pd.i}"${String(pd.i) === String(st.clientPeriodIdx) ? ' selected' : ''}>${esc(pd.label)}</option>`).join('')}
-      </select></td>${del('stagingRemoveSt', r.id, i)}</tr>`).join('')) : '';
-
-  return `<div style="padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:12px">
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <div style="font-weight:700">${esc(r.extractedProjectName||'')}</div>${statusBadge}
-    </div>
-    ${meta}
-    <div style="font-weight:700;font-size:13px;margin:10px 0 6px">🔧 設備明細</div>
-    ${eqRowsHtml || '<div style="color:var(--muted);font-size:13px">（無）</div>'}
-    <button class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="stagingAddEq('${r.id}')">➕ 新增設備列</button>
-    <div style="font-weight:700;font-size:13px;margin:14px 0 6px">🔧 工程項目明細</div>
-    ${eiRowsHtml || '<div style="color:var(--muted);font-size:13px">（無）</div>'}
-    <button class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="stagingAddEi('${r.id}')">➕ 新增工程項目</button>
-    <div style="font-weight:700;font-size:13px;margin:14px 0 6px">🏗 工程期別</div>
-    ${stRowsHtml || '<div style="color:var(--muted);font-size:13px">（無）</div>'}
-    <button class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="stagingAddSt('${r.id}')">➕ 新增工程期別</button>
-  </div>`;
+function osrSkip(kind, i, on) { const x = S._osr[kind][i]; if (x) { x._skip = !!on; osrRenderRows(); } }
+function osrSet(kind, i, key, val) {
+  const x = S._osr[kind][i]; if (!x) return;
+  if (['itemName', 'spec', 'unit', 'stageLabel'].includes(key)) x[key] = val;
+  else if (key === 'trackBy') {
+    x.trackBy = val === 'percent' ? 'percent' : 'qty';
+    if (x.trackBy === 'percent') { x.qty = null; x.unit = null; x.unitPrice = Number(x.amount) || 0; }
+    else { x.qty = x.qty || 1; x.unit = x.unit || ''; }
+    osrRenderRows(); return;
+  } else if (key === 'contractAmount') x[key] = val === '' ? null : (Number(val) || 0);
+  else x[key] = val === '' ? null : (Number(val) || 0);
+  if (kind === 'ei' && key === 'amount' && x.trackBy === 'percent') x.unitPrice = x.amount || 0;
+  // 名稱／金額被改過 → 重新判斷是否與既有重複會需要再讀一次明細；這裡不重算，以使用者勾選為準
 }
 
-function stagingSetEq(id, i, field, val) {
-  const row = S._stagingEdit[id]?.equipmentItems?.[i]; if (!row) return;
-  row[field] = ['qty','unitPrice','amount'].includes(field) ? Number(val)||0 : val;
-}
-function stagingSetSt(id, i, field, val) {
-  const row = S._stagingEdit[id]?.engineeringStages?.[i]; if (!row) return;
-  if (field === 'contractAmount') row[field] = (val===''?null:Number(val)||0);
-  else if (field === 'percent') row[field] = Number(val)||0;
-  else row[field] = val; // stageLabel / clientPeriodIdx：原樣存字串
-}
-function stagingAddEq(id) {
-  S._stagingEdit[id].equipmentItems.push({ itemName:'', spec:'', qty:0, unit:'', unitPrice:0, amount:0 });
-  stagingRerenderCard(id);
-}
-function stagingRemoveEq(id, i) {
-  S._stagingEdit[id].equipmentItems.splice(i, 1);
-  stagingRerenderCard(id);
-}
-function stagingSetEi(id, i, field, val) {
-  const row = S._stagingEdit[id]?.engineeringItems?.[i]; if (!row) return;
-  if (field === 'trackBy') {
-    row.trackBy = val === 'percent' ? 'percent' : 'qty';
-    if (row.trackBy === 'percent') { row.qty = null; row.unit = null; row.unitPrice = Number(row.amount) || 0; }
-    stagingRerenderCard(id);
-    return;
-  }
-  if (['qty','unitPrice','amount'].includes(field)) row[field] = (val===''?null:Number(val)||0);
-  else row[field] = val;
-  if (field === 'amount' && row.trackBy === 'percent') row.unitPrice = row.amount || 0; // 一次性＝1式，單價＝小計
-  listRatioRefresh(`stg-ratio-${id}`, S._stagingEdit[id].engineeringItems);
-}
-function stagingAddEi(id) {
-  S._stagingEdit[id].engineeringItems.push({ itemName:'', trackBy:'qty', qty:0, unit:'', unitPrice:0, amount:0 });
-  stagingRerenderCard(id);
-}
-function stagingRemoveEi(id, i) {
-  S._stagingEdit[id].engineeringItems.splice(i, 1);
-  stagingRerenderCard(id);
-}
-function stagingAddSt(id) {
-  S._stagingEdit[id].engineeringStages.push({ stageLabel:'', percent:0, contractAmount:null, clientPeriodIdx:'' });
-  stagingRerenderCard(id);
-}
-function stagingRemoveSt(id, i) {
-  S._stagingEdit[id].engineeringStages.splice(i, 1);
-  stagingRerenderCard(id);
-}
-// 新增/刪除列後只重繪該張卡片（用暫存的最新 rows 陣列找回原始資料，重新產生 HTML），避免整個清單重新打 API
-function stagingRerenderCard(id) {
-  const row = (S._stagingRows||[]).find(r => r.id === id);
-  if (!row) return;
-  const holder = document.createElement('div');
-  holder.innerHTML = stagingRenderCard(row);
-  const old = [...$('staging-body').children].find(el => el.textContent.includes(id));
-  if (old) old.replaceWith(holder.firstElementChild);
+async function osrConfirm() {
+  const o = S._osr, msg = $('osrMsg');
+  const eq = o.eq.filter(x => !x._skip).map(({ _exists, _skip, ...r }) => r);
+  const ei = o.ei.filter(x => !x._skip).map(({ _exists, _skip, ...r }) => r);
+  const st = o.st.filter(x => !x._skip).map(({ _exists, _skip, ...r }) => r);
+  if (!eq.length && !ei.length && !st.length) { msg.textContent = '⚠️ 沒有要寫入的項目（全部都被略過）'; msg.style.color = 'var(--red)'; return; }
+  if (!await showConfirm(`將直接寫入專案 ${o.projectId} 的銷貨明細：設備 ${eq.length} 筆、工程工項 ${ei.length} 筆、工程期別 ${st.length} 筆。\n寫入後如有錯誤，請到「銷貨明細」頁修改或刪除。`, { title: '✅ 確認寫入銷貨明細', okLabel: '確認寫入', okClass: 'btn-primary' })) return;
+  msg.textContent = '寫入中...'; msg.style.color = 'var(--muted)';
+  const res = await callGAS({
+    action: 'writeOwnerSignedToSales', lineId: S.user?.lineId ?? '', projectId: o.projectId,
+    equipmentItems: eq, engineeringStages: st, engineeringItems: ei,
+  }, 60000);
+  if (!res.success) { msg.textContent = '❌ ' + (res.error || '寫入失敗'); msg.style.color = 'var(--red)'; return; }
+  toast(`✅ 已寫入銷貨明細：設備 ${(res.equipmentIds||[]).length}、工項 ${(res.engineeringItemIds||[]).length}、期別 ${(res.stageIds||[]).length} 筆`);
+  closeModal('osrModal');
+  S._osr = { projectId: '', eq: [], ei: [], st: [] };
 }
 
-async function stagingSaveDraft(id) {
-  const edit = S._stagingEdit[id]; if (!edit) return;
-  const res = await callGAS({ action:'updateSalesStagingDraft', lineId:S.user?.lineId??'', id,
-    equipmentItems: edit.equipmentItems, engineeringStages: edit.engineeringStages, engineeringItems: edit.engineeringItems });
-  if (res.success) { S._projPageDirty = false; toast('✅ 已儲存修改'); }
-  else toast('❌ ' + (res.error||'儲存失敗'));
+// ── 舊暫存遷移提示（僅財務專區）──
+async function osrCheckLegacyStaging(force) {
+  const bar = $('projLegacyStagingBar');
+  if (!bar) return;
+  if (!hasPermission('財務專區')) { bar.innerHTML = ''; return; }
+  if (S._legacyStagingChecked && !force) return;
+  S._legacyStagingChecked = true;
+  try {
+    const res = await callGAS({ action: 'getSalesStaging', lineId: S.user?.lineId ?? '' });
+    const n = res.success ? (res.rows || []).filter(r => r.status === '待確認').length : 0;
+    bar.innerHTML = n
+      ? `<div style="background:rgba(245,158,11,.12);color:#b45309;padding:10px 14px;border-radius:10px;font-size:14px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <span>⚠️ 有 ${n} 筆舊暫存待遷移（銷貨暫存功能已停用，請遷移到銷貨明細）</span>
+          <button class="btn btn-primary btn-sm" onclick="osrMigrateLegacy()">一次遷移</button></div>`
+      : '';
+  } catch (_) { /* 提示失敗不影響專案頁 */ }
 }
 
-// 確認前的檢查：金額對不上、期別百分比不是 100%，都是 OCR 常見的辨識誤差，列出來請使用者對照合約
-function stagingWarnings(id) {
-  const e = S._stagingEdit[id] || {}, w = [];
-  const rows = [...(e.equipmentItems || []), ...(e.engineeringItems || []).filter(x => x.trackBy !== 'percent')];
-  const bad = rows.filter(x => Math.abs((Number(x.qty) || 0) * (Number(x.unitPrice) || 0) - (Number(x.amount) || 0)) > 1);
-  if (bad.length) w.push(`${bad.length} 列的金額不等於數量 × 單價（${bad.slice(0, 3).map(x => x.itemName).join('、')}${bad.length > 3 ? '…' : ''}）`);
-  if ([...(e.equipmentItems || []), ...(e.engineeringItems || [])].some(x => badAmt(x))) w.push('有單價或金額為負數的列');
-  const st = e.engineeringStages || [];
-  if (st.length) {
-    const p = st.reduce((s, x) => s + (Number(x.percent) || 0), 0);
-    if (Math.abs(p - 100) > 0.01) w.push(`工程期別百分比合計為 ${p}%，不是 100%`);
-    if (st.some(x => x.clientPeriodIdx == null || x.clientPeriodIdx === '')) w.push('有工程期別尚未指定對應的收款期別');
-  }
-  return w;
-}
-async function stagingConfirm(id) {
-  const sw = stagingWarnings(id);
-  const ok = await showConfirm('確認要把這筆暫存正式寫入銷貨明細嗎？寫入後仍可在銷貨明細修改品項名稱／數量／單價；工程項目在匯出銷貨單或登記進度後會鎖定。' + (sw.length ? '\n\n⚠️ 請先確認：\n' + sw.map(x => '• ' + esc(x)).join('\n') : ''),
-    { title: sw.length ? '⚠️ 確認新增前請再看一下' : '✅ 確認新增', okLabel:'確認新增', okClass:'btn-primary' });
-  if (!ok) return;
-  // 確認前先存一次目前畫面上的修改，避免使用者改了欄位卻忘記按「儲存修改」就直接確認
-  await stagingSaveDraft(id);
-  const res = await callGAS({ action:'confirmSalesStaging', lineId:S.user?.lineId??'', id });
-  if (res.success) { toast('✅ 已確認並寫入銷貨明細'); delete S._stagingEdit[id]; await stagingReload(); }
-  else toast('❌ ' + (res.error||'確認失敗'));
-}
-
-async function stagingDiscard(id) {
-  const ok = await showConfirm('確定要捨棄這筆暫存嗎？捨棄後不會寫入銷貨明細，且無法復原。',
-    { title:'🗑 捨棄暫存單', okLabel:'捨棄', okClass:'btn-danger' });
-  if (!ok) return;
-  const res = await callGAS({ action:'discardSalesStaging', lineId:S.user?.lineId??'', id });
-  if (res.success) { toast('🗑 已捨棄'); delete S._stagingEdit[id]; await stagingReload(); }
-  else toast('❌ ' + (res.error||'捨棄失敗'));
+async function osrMigrateLegacy() {
+  if (!await showConfirm('將把所有「待確認」的舊暫存直接寫入各專案的銷貨明細，並標記為「已遷移」。可重複執行，不會重複寫入。要開始嗎？', { title: '📦 遷移舊暫存', okLabel: '開始遷移', okClass: 'btn-primary' })) return;
+  toast('⏳ 遷移中...', 5000);
+  const res = await callGAS({ action: 'migrateSalesStagingToDetail', lineId: S.user?.lineId ?? '' }, 120000);
+  if (!res.success) { toast('❌ ' + (res.error || '遷移失敗')); return; }
+  if (res.failed?.length) showWarnList(res.failed.map(f => `${f.id}：${f.error}`));
+  toast(`✅ 已遷移 ${res.migrated} 筆${res.failed?.length ? `，失敗 ${res.failed.length} 筆` : ''}`);
+  osrCheckLegacyStaging(true);
 }
 
 // 重新載入本期銷貨區塊（設備出貨明細 + 工程認列），新增/出貨/刪除後都呼叫這個刷新
@@ -9177,6 +9235,7 @@ function spRenderSalesToolbar() {
     <button class="btn btn-primary btn-sm" onclick="spProgressSelected()">📈 登記本期進度（勾選工程項目）</button>
     <button class="btn btn-secondary btn-sm" onclick="spOpenExportModal('salesOrder')">🖨 匯出銷貨單（勾選品項）</button>
     <button class="btn btn-secondary btn-sm" onclick="spOpenExportModal('invoiceRequest')">📝 開立發票申請單（勾選品項）</button>
+    <button class="btn btn-secondary btn-sm" onclick="spOpenExportModal('cashReceipt')">💵 現金收款申請單（勾選品項）</button>
     <button class="btn btn-secondary btn-sm" onclick="poOpenFromSalesSelection()">🔄 轉採購單（勾選品項）</button>
     <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin-left:auto">
       <input type="checkbox" ${S._spHideOrdered ? 'checked' : ''} onchange="S._spHideOrdered=this.checked;spRerenderSalesBody()"> 隱藏已匯出銷貨單的品項
@@ -9189,14 +9248,34 @@ function spRerenderSalesBody() {
   body.innerHTML = spRenderSalesToolbar() + spRenderUnassignedBlock() + spRenderEquipmentBlock() + spRenderEngineeringItemsBlock() + spRenderStageBlock();
 }
 // 已匯出銷貨單的標示：最近一次的時間＋PDF 連結（多次匯出顯示次數）
+// 帳號E：已匯出銷貨單改成「依匯出紀錄分組」顯示（見 spOrderGroups），單筆品項只在匯出過多次時留 ×N 提示
 function spOrderBadge(r) {
   const list = r.orderExports || [];
-  if (!list.length) return '';
-  const last = list[list.length - 1];
-  return `<span class="badge bd-green" title="${esc(list.map(x => x.at + ' ' + (x.by || '')).join('\n'))}">🖨 已匯出銷貨單 ${esc((last.at || '').slice(0, 10))}${list.length > 1 ? ` ×${list.length}` : ''}</span>` +
-    (last.url ? ` <a href="${esc(last.url)}" target="_blank" class="btn btn-ghost btn-sm">📄 銷貨單PDF</a>` : '');
+  if (list.length < 2) return '';
+  return `<span class="badge bd-green" title="${esc(list.map(x => x.at + ' ' + (x.by || '')).join('\n'))}">已匯出 ×${list.length}</span>`;
 }
 const spIsOrdered = r => (r.orderExports || []).length > 0;
+// 分組標題：「已匯出銷貨單 時間＋銷貨單PDF連結」
+function spOrderGroupHdr(last, n) {
+  return `<span class="badge bd-green">🖨 已匯出銷貨單 ${esc(last.at || '')}</span>` +
+    (last.url ? ` <a href="${esc(last.url)}" target="_blank" class="btn btn-ghost btn-sm">📄 銷貨單PDF</a>` : '') +
+    ` <span style="font-size:12px;color:var(--muted)">共 ${n} 項</span>`;
+}
+// 未匯出的品項在最上面；已匯出的依「最近一次匯出紀錄（同 PDF 連結／同時間）」分組，新的在前。
+// 品項被多次匯出時歸入最後一次的分組。wrapHdr(html)：把標題包成該區塊適用的容器（表格列或卡片）。
+function spOrderGroups(rows, renderRow, wrapHdr) {
+  const un = rows.filter(r => !spIsOrdered(r));
+  const groups = new Map();
+  rows.filter(spIsOrdered).forEach(r => {
+    const l = r.orderExports[r.orderExports.length - 1], k = l.url || l.at || '';
+    if (!groups.has(k)) groups.set(k, { last: l, items: [] });
+    groups.get(k).items.push(r);
+  });
+  const gs = [...groups.values()].sort((a, b) => String(b.last.at || '').localeCompare(String(a.last.at || '')));
+  const unHd = (gs.length && un.length) ? wrapHdr('<span class="badge bd-muted">尚未匯出銷貨單</span>') : '';
+  return unHd + un.map(renderRow).join('') +
+    gs.map(g => wrapHdr(spOrderGroupHdr(g.last, g.items.length)) + g.items.map(renderRow).join('')).join('');
+}
 
 function spCollectCheckedSalesIds() {
   const equipmentIds    = [...document.querySelectorAll('.sp-eq-chk:checked')].map(el => el.value);
@@ -9262,6 +9341,14 @@ const _EXPORT_EXTRA_FIELDS = {
     { key:'taxId',        label:'統一編號', type:'text' },
     { key:'salesDate',    label:'銷貨日期', type:'date' },
   ],
+  cashReceipt: [
+    { key:'applyDept',       label:'申請部門' },
+    { key:'companyName',     label:'公司名稱（客戶）' },
+    { key:'taxId',           label:'統一編號' },
+    { key:'payMethod',       label:'收款方式', type:'radio', options:[['cash','現金'],['transfer','轉帳']] },
+    { key:'expectedPayDate', label:'預計收款日', type:'date' },
+    { key:'terms',           label:'交易條件（須註明事項或特殊交易請於此說明）', type:'textarea' },
+  ],
   invoiceRequest: [
     { key:'applyDept',       label:'申請部門' },
     { key:'companyName',     label:'公司名稱（客戶）' },
@@ -9276,40 +9363,72 @@ const _EXPORT_EXTRA_FIELDS = {
   ],
 };
 
+const _EXPORT_TITLES = { salesOrder:'🖨 匯出銷貨單', invoiceRequest:'📝 開立發票申請單', cashReceipt:'💵 現金收款申請單' };
+// 帳號E：取得業主／部門預設值（後端依專案與本期，只給有單據權限者）。失敗不擋流程，欄位維持空白自填。
+async function spLoadExportDefaults(projectId, periodIndex) {
+  try {
+    const r = await callGAS({ action:'getExportDefaults', lineId:S.user?.lineId??'', projectId, periodIndex });
+    return r.success ? (r.defaults || {}) : {};
+  } catch (_) { return {}; }
+}
+// 各表單要預帶的欄位（空白欄位維持空白；使用者可自行修改）
+function spExportPrefill(docType, d, projectId) {
+  const send = (() => { try { return localStorage.getItem('exportSendMethod_' + projectId) || ''; } catch (_) { return ''; } })();
+  if (docType === 'salesOrder') return { customerName:d.ownerName, taxId:d.taxId, salesDate:todayStr() };
+  if (docType === 'cashReceipt') return { applyDept:d.deptName, companyName:d.ownerName, taxId:d.taxId, payMethod:'cash', terms:d.periodLabel };
+  return { applyDept:d.deptName, companyName:d.ownerName, taxId:d.taxId, terms:d.periodLabel,
+    sendMethod: send || '財務郵寄', recipient:d.contact, phone:d.phone, address:d.address };
+}
+
 async function spOpenExportModal(docType) {
-  const picked = await spResolveSalesSelection(docType === 'salesOrder' ? '匯出' : '開立發票申請單', docType === 'salesOrder');
+  const ctxPi = S._spCtx?.periodIndex;
+  // 發票申請單／現金收款申請單同一期互斥（先查，免得選完品項才被擋）
+  const defs = await spLoadExportDefaults(S._spCtx.projectId, ctxPi);
+  if (docType === 'cashReceipt' && (defs.invoiceReqAt || defs.invoiced || pjDocSaved('invoiceReq', S._spCtx.projectId, -1, ctxPi))) { toast('⚠️ 本期已申請開立發票，不可再開立現金收款申請單'); return; }
+  if (docType === 'invoiceRequest' && defs.cashReqAt) { toast(`⚠️ 本期已申請現金收款（${defs.cashReqAt}），不可再開立發票申請單`); return; }
+  const picked = await spResolveSalesSelection(docType === 'salesOrder' ? '匯出' : (docType === 'cashReceipt' ? '開立現金收款申請單' : '開立發票申請單'), docType === 'salesOrder' || docType === 'cashReceipt');
   if (!picked) return;
   const { equipmentIds, projectStageIds } = picked;
-  const engineeringItemIds = docType === 'salesOrder' ? (picked.engineeringItemIds || []) : [];
+  const engineeringItemIds = (docType === 'salesOrder' || docType === 'cashReceipt') ? (picked.engineeringItemIds || []) : [];
   if (docType === 'salesOrder') {
     const done = [...(S._spEquipment || []).filter(r => equipmentIds.includes(r.id)), ...(S._spEngItems || []).filter(r => engineeringItemIds.includes(r.id)), ...(S._spStages || []).filter(r => projectStageIds.includes(r.id))].filter(spIsOrdered);
     if (done.length && !(await showConfirm(`勾選的品項中有 ${done.length} 筆已經匯出過銷貨單，確定要再匯出一次嗎？`, { title: '⚠️ 重複匯出', okLabel: '再匯出一次', okClass: 'btn-primary' }))) return;
   }
   S._exportDraft = { docType, projectId: S._spCtx.projectId, equipmentIds, projectStageIds, engineeringItemIds };
-  $('exportExtra-title').textContent = docType === 'salesOrder' ? '🖨 匯出銷貨單' : '📝 開立發票申請單';
-  $('exportExtra-fields').innerHTML = _EXPORT_EXTRA_FIELDS[docType].map(f => `
-    <div style="margin-bottom:10px">
+  $('exportExtra-title').textContent = _EXPORT_TITLES[docType] || '匯出';
+  const pre = spExportPrefill(docType, defs, S._spCtx.projectId);
+  S._exportDraft.periodIndex = ctxPi;
+  $('exportExtra-fields').innerHTML = _EXPORT_EXTRA_FIELDS[docType].map(f => {
+    const v = esc(pre[f.key] || '');
+    return `<div style="margin-bottom:10px">
       <label class="lbl">${esc(f.label)}</label>
       ${f.type === 'textarea'
-        ? `<textarea class="inp" id="ee-${f.key}" rows="2"></textarea>`
-        : `<input class="inp" id="ee-${f.key}" type="${f.type||'text'}">`}
-    </div>`).join('');
+        ? `<textarea class="inp" id="ee-${f.key}" rows="2">${v}</textarea>`
+        : f.type === 'radio'
+          ? `<div id="ee-${f.key}" style="display:flex;gap:16px">${f.options.map(([val, lb]) => `<label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="radio" name="ee-${f.key}" value="${val}" ${pre[f.key] === val ? 'checked' : ''}>${lb}</label>`).join('')}</div>`
+          : `<input class="inp" id="ee-${f.key}" type="${f.type||'text'}" value="${v}">`}
+    </div>`; }).join('');
   $('exportExtraMsg').textContent = '';
   openModal('exportExtraModal');
 }
 
 async function submitExportExtra() {
-  const { docType, projectId, equipmentIds, projectStageIds, engineeringItemIds } = S._exportDraft;
+  const { docType, projectId, equipmentIds, projectStageIds, engineeringItemIds, periodIndex } = S._exportDraft;
   const extra = {};
-  _EXPORT_EXTRA_FIELDS[docType].forEach(f => { extra[f.key] = $(`ee-${f.key}`)?.value || ''; });
+  _EXPORT_EXTRA_FIELDS[docType].forEach(f => {
+    extra[f.key] = f.type === 'radio' ? (document.querySelector(`input[name="ee-${f.key}"]:checked`)?.value || '') : ($(`ee-${f.key}`)?.value || '');
+  });
+  if (docType === 'invoiceRequest' && extra.sendMethod) { try { localStorage.setItem('exportSendMethod_' + projectId, extra.sendMethod); } catch (_) {} } // 寄送方式記住（每專案）
   const msg = $('exportExtraMsg');
   msg.textContent = '匯出中...'; msg.style.color = 'var(--muted)';
-  const action = docType === 'salesOrder' ? 'exportSalesOrder' : 'exportInvoiceRequest';
-  const res = await callGAS({ action, lineId:S.user?.lineId??'', projectId, equipmentIds, projectStageIds, engineeringItemIds, extra }, 60000);
+  const action = docType === 'salesOrder' ? 'exportSalesOrder' : docType === 'cashReceipt' ? 'exportCashReceipt' : 'exportInvoiceRequest';
+  const res = await callGAS({ action, lineId:S.user?.lineId??'', projectId, equipmentIds, projectStageIds, engineeringItemIds, extra, periodIndex }, 60000);
   if (!res.success) { msg.textContent = '❌ ' + (res.error||'匯出失敗'); msg.style.color = 'var(--red)'; return; }
   toast('✅ 匯出完成');
   closeModal('exportExtraModal');
   window.open(res.url, '_blank');
+  // 帳號E：後端已把本期的 invoiceReqAt／cashReqAt 寫進專案分期，同步回前端快取，專案頁與財務列表才會立即反映
+  if (docType !== 'salesOrder') { const _c = (ProjectStore.find(projectId)?.client || [])[periodIndex]; if (_c) { if (docType === 'cashReceipt') { _c.cashReqAt = todayStr(); _c.cashReqUrl = res.url; } else { _c.invoiceReqAt = todayStr(); _c.invoiceReqUrl = res.url; } } try { renderProjectBoard(); renderFinanceInvoice(); } catch (_) {} }
   spReloadSalesBody(); // 發票申請單會連動標記「已申請」、銷貨單會標記「已匯出」，重新整理狀態
 }
 
@@ -9325,7 +9444,7 @@ function spRenderEquipmentBlock() {
   const td = 'style="padding:6px 8px;font-size:13px;vertical-align:middle"';
   const tdr = 'style="padding:6px 8px;font-size:13px;vertical-align:middle;text-align:right;white-space:nowrap" class="mono"';
   const tdrx = x => `style="padding:6px 8px;font-size:13px;vertical-align:middle;text-align:right;white-space:nowrap;${x}" class="mono"`;
-  const rowsHtml = rows.map(r => {
+  const renderEqRow = r => {
     const thisPeriodQty = (r.shipments||[]).filter(s=>String(s.periodIndex)===String(periodIndex))
       .reduce((s,x)=>s+(Number(x.qty)||0),0);
     const invoiceHtml = r.invoiceStatus === '未申請' ? '<span style="color:var(--muted)">未申請</span>'
@@ -9353,7 +9472,8 @@ function spRenderEquipmentBlock() {
       <td ${td}>${invoiceHtml}</td>
       <td ${td} style="white-space:nowrap">${lock ? '' : `<button class="btn btn-primary btn-sm" id="sp-eq-save-${esc(r.id)}" ${dr ? '' : 'disabled'} onclick="spEqSave('${esc(r.id)}')" title="儲存修改">💾</button> `}<button class="btn btn-danger btn-sm" onclick="spDeleteEquipment('${esc(r.id)}')">🗑</button></td>
     </tr>`;
-  }).join('');
+  };
+  const rowsHtml = spOrderGroups(rows, renderEqRow, h => `<tr><td colspan="9" style="padding:8px 8px 4px;background:var(--surface);border-top:2px solid var(--border)">${h}</td></tr>`);
   const { sub, tax } = spCalcTotals('eq');
   const sumRow = (label, val, bold, tid) => `<tr style="border-top:1px solid var(--border)${bold?';background:var(--surface2)':''}">
       <td colspan="4"></td><td style="text-align:right;padding:6px 8px;font-size:13px;white-space:nowrap;${bold?'font-weight:800':'font-weight:700'}">${label}</td>
@@ -9367,18 +9487,16 @@ function spRenderEquipmentBlock() {
     ${sumRow('總計', sub + tax, true, 'sp-eq-tot-all')}
     </tbody></table></div>` : '<div style="color:var(--muted);font-size:13px;margin-bottom:8px">尚無設備品項</div>';
 
-  // 新增品項：同樣是表格，欄位名稱在表頭；小計＝數量×單價自動算，不用輸入
+  // 新增品項：可一次填多列，按「儲存全部」一起存（連同上面已修改尚未儲存的品項）；小計＝數量×單價自動算
   const addForm = `<div id="sp-eq-add-form" style="display:none;margin-top:8px;overflow-x:auto;background:var(--surface2);border-radius:8px;padding:6px 6px 10px">
     <table style="width:100%;border-collapse:collapse;min-width:640px"><thead><tr>
       <th ${th}>品項 *</th><th ${thr}>數量 *</th><th ${th}>單位</th><th ${thr}>單價 *</th><th ${thr}>小計</th><th></th></tr></thead>
-      <tbody><tr>
-        <td ${td}><input class="inp" id="sp-eq-item" style="min-width:160px"></td>
-        <td ${td}><input type="number" class="inp" id="sp-eq-qty" min="0" style="width:84px;text-align:right" oninput="spEqCalc()"></td>
-        <td ${td}><input class="inp" id="sp-eq-unit" style="width:70px"></td>
-        <td ${td}><input type="number" class="inp" id="sp-eq-unitprice" min="0" style="width:110px;text-align:right" oninput="spEqCalc()"></td>
-        <td ${tdr} id="sp-eq-subtotal">0</td>
-        <td ${td}><button class="btn btn-primary btn-sm" onclick="spAddEquipment()">儲存</button> <button class="btn btn-ghost btn-sm" onclick="$('sp-eq-add-form').style.display='none'">取消</button></td>
-      </tr></tbody></table></div>`;
+      <tbody id="sp-eq-add-body"></tbody></table>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;padding-left:4px">
+      <button class="btn btn-ghost btn-sm" onclick="spEqAddRow()">➕ 再加一列</button>
+      <button class="btn btn-primary btn-sm" onclick="spEqSaveAll()">💾 儲存全部</button>
+      <button class="btn btn-ghost btn-sm" onclick="spEqAddClose()">取消</button>
+    </div></div>`;
 
   // 出貨紀錄：彙整各品項 shipments（日期／品項／數量／期別），可查這個專案累計出貨明細
   const ships = (S._spEquipment || []).flatMap(r => (r.shipments || []).map(x => ({ ...x, item: r.item, unit: r.unit })))
@@ -9393,7 +9511,8 @@ function spRenderEquipmentBlock() {
     ${table}
     ${addForm}${shipLog}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-      <button class="btn btn-ghost btn-sm" onclick="$('sp-eq-add-form').style.display='block'">➕ 新增設備品項</button>
+      <button class="btn btn-ghost btn-sm" onclick="spEqAddOpen()">➕ 新增設備品項</button>
+      <button class="btn btn-primary btn-sm" id="sp-eq-saveall-btn" style="display:${Object.keys(S._spEqDraft || {}).length ? '' : 'none'}" onclick="spEqSaveAll()">💾 儲存全部修改（${Object.keys(S._spEqDraft || {}).length}）</button>
       <button class="btn btn-ghost btn-sm" onclick="S._spShipLogOpen=!S._spShipLogOpen;$('sp-ship-log').style.display=S._spShipLogOpen?'block':'none'">📋 出貨紀錄（${ships.length}）</button>
     </div>
   </div>`;
@@ -9411,7 +9530,7 @@ function spEqLockReason() { return ''; }
 function spEqUsedReason(r) {
   if ((r.orderExports || []).length) return '已匯出銷貨單';
   if ((r.shipments || []).length) return '已登記出貨';
-  if (r.invoiceStatus && r.invoiceStatus !== '未申請') return '已申請發票';
+  if (r.invoiceStatus && r.invoiceStatus !== '未申請') return r.invoiceStatus === '已申請現金收款' ? '已申請現金收款' : '已申請發票';
   return '';
 }
 function spEiLockReason(r) {
@@ -9442,7 +9561,7 @@ function listRatioRefresh(prefix, items) {
   const total = (items || []).reduce((t, x) => t + (Number(x.amount) || 0), 0);
   (items || []).forEach((x, i) => { const el = $(`${prefix}-${i}`); if (el) el.textContent = x.trackBy === 'percent' ? eiRatioText(x.amount, total) : '—'; });
 }
-function spSyncDirty() { S._projPageDirty = !!(Object.keys(S._spEqDraft || {}).length || Object.keys(S._spEiDraft || {}).length); }
+function spSyncDirty() { S._projPageDirty = !!(Object.keys(S._spEqDraft || {}).length || Object.keys(S._spEiDraft || {}).length || (typeof spStDirtyList === 'function' && spStDirtyList().length)); }
 // 輸入後就地更新（不重繪整張表，避免輸入框失焦）：小計、儲存鈕、列底色、合計
 function spDraftRefresh(kind, id) {
   const r = (kind === 'eq' ? S._spEquipment : S._spEngItems || []).find(x => x.id === id); if (!r) return;
@@ -9455,6 +9574,8 @@ function spDraftRefresh(kind, id) {
   set('sub', t.sub); set('tax', t.tax); set('all', t.sub + t.tax);
   if (kind === 'ei') spEiRatioRefresh();
   spSyncDirty();
+  spEqSaveAllBtn();
+  spEiSaveAllBtn();
 }
 function spDraftEdit(kind, id, field, val) {
   const isEq = kind === 'eq';
@@ -9512,9 +9633,75 @@ async function spEiSave(id) {
   else toast('❌ ' + (res.error || '儲存失敗'));
 }
 
-function spEqCalc() {
-  const q = Number($('sp-eq-qty')?.value) || 0, u = Number($('sp-eq-unitprice')?.value) || 0;
-  const el = $('sp-eq-subtotal'); if (el) el.textContent = Math.round(q * u).toLocaleString();
+// ── 新增設備品項（多列）＋儲存全部 ──
+function spEqSaveAllBtn() {
+  const btn = $('sp-eq-saveall-btn'); if (!btn) return;
+  const n = Object.keys(S._spEqDraft || {}).length;
+  btn.style.display = n ? '' : 'none';
+  btn.textContent = `💾 儲存全部修改（${n}）`;
+}
+function spEqAddOpen() {
+  $('sp-eq-add-form').style.display = 'block';
+  if (!$('sp-eq-add-body').children.length) spEqAddRow();
+}
+function spEqAddClose() { $('sp-eq-add-form').style.display = 'none'; $('sp-eq-add-body').innerHTML = ''; }
+function spEqAddRow() {
+  const n = S._spEqNewN = (S._spEqNewN || 0) + 1;
+  const td = 'style="padding:6px 8px;font-size:13px;vertical-align:middle"';
+  const tdr = 'style="padding:6px 8px;font-size:13px;vertical-align:middle;text-align:right;white-space:nowrap" class="mono"';
+  const tr = document.createElement('tr');
+  tr.className = 'sp-eq-new-row'; tr.dataset.n = n;
+  tr.innerHTML = `
+    <td ${td}><input class="inp" data-f="item" style="min-width:160px"></td>
+    <td ${td}><input type="number" class="inp" data-f="qty" min="0" style="width:84px;text-align:right" oninput="spEqNewCalc(${n})"></td>
+    <td ${td}><input class="inp" data-f="unit" style="width:70px"></td>
+    <td ${td}><input type="number" class="inp" data-f="unitPrice" style="width:110px;text-align:right" oninput="spEqNewCalc(${n})"></td>
+    <td ${tdr} data-f="sub">0</td>
+    <td ${td}><button class="btn btn-ghost btn-sm btn-icon" title="移除這列" onclick="this.closest('tr').remove()">🗑</button></td>`;
+  $('sp-eq-add-body').appendChild(tr);
+}
+function spEqNewCalc(n) {
+  const tr = document.querySelector(`.sp-eq-new-row[data-n="${n}"]`); if (!tr) return;
+  const q = Number(tr.querySelector('[data-f=qty]').value) || 0, u = Number(tr.querySelector('[data-f=unitPrice]').value) || 0;
+  tr.querySelector('[data-f=sub]').textContent = Math.round(q * u).toLocaleString();
+}
+// 一次儲存：新增的列（整列空白者略過）＋已修改未儲存的既有品項；有任何一筆不合格整批不存
+async function spEqSaveAll() {
+  const projectId = S._spCtx.projectId;
+  const newItems = [], newLabels = [];
+  const rowsEl = [...document.querySelectorAll('#sp-eq-add-body .sp-eq-new-row')];
+  for (let i = 0; i < rowsEl.length; i++) {
+    const g = f => rowsEl[i].querySelector(`[data-f=${f}]`).value;
+    const item = g('item').trim(), qtyS = g('qty'), unit = g('unit').trim(), upS = g('unitPrice');
+    if (!item && !qtyS && !upS) continue; // 整列空白略過
+    const qty = Number(qtyS), unitPrice = Number(upS);
+    if (!item) { toast(`❌ 新增第 ${i + 1} 列：品項為必填`); return; }
+    if (!(qty > 0)) { toast(`❌ 「${item}」數量需大於 0`); return; }
+    if (upS === '' || badAmt({ item, unitPrice, amount: unitPrice })) { toast(`❌ 「${item}」單價為必填（折扣列需為負數）`); return; }
+    newItems.push({ item, spec: '', qty, unit, unitPrice, amount: Math.round(qty * unitPrice) });
+    newLabels.push(`＋ ${item} × ${qty}${unit}　小計 ${Math.round(qty * unitPrice).toLocaleString()}`);
+  }
+  const updates = [], updLabels = [], usedWarn = [];
+  for (const id of Object.keys(S._spEqDraft || {})) {
+    const r = (S._spEquipment || []).find(x => x.id === id), dr = S._spEqDraft[id]; if (!r || !dr) continue;
+    const item = String(dr.item || '').trim(), qty = Number(dr.qty), unitPrice = Number(dr.unitPrice);
+    if (!item) { toast('❌ 有品項名稱被清空，請補上'); return; }
+    if (!(qty > 0)) { toast(`❌ 「${item}」數量需大於 0`); return; }
+    if (qty < Number(r.shippedQty || 0)) { toast(`❌ 「${item}」數量不可少於已出貨數量 ${r.shippedQty}`); return; }
+    if (badAmt({ item, unitPrice, amount: unitPrice })) { toast(`❌ 「${item}」單價需為非負數（折扣列需為負數）`); return; }
+    const amount = spDraftAmount(r, dr);
+    updates.push({ id, item, spec: r.spec, qty, unit: r.unit, unitPrice, amount });
+    updLabels.push(`✎ ${item} × ${qty}${r.unit || ''}　小計 ${amount.toLocaleString()}`);
+    const used = spEqUsedReason(r); if (used) usedWarn.push(`「${item}」${used}`);
+  }
+  if (!newItems.length && !updates.length) { toast('沒有需要儲存的內容'); return; }
+  const msg = `${usedWarn.length ? `⚠️ ${esc(usedWarn.join('；'))}，修改不會更新已產生的單據，需要時請重新匯出。\n\n` : ''}確定一次儲存 ${newItems.length} 筆新增、${updates.length} 筆修改？\n${[...newLabels, ...updLabels].map(esc).join('\n')}`;
+  if (!await showConfirm(msg, { title: '💾 儲存全部設備品項', okLabel: '全部儲存', okClass: 'btn-primary' })) return;
+  const res = await callGAS({ action: 'saveSalesEquipmentBatch', lineId: S.user?.lineId ?? '', projectId, newItems, updates }, 60000);
+  if (!res.success) { toast('❌ ' + (res.error || '儲存失敗')); return; }
+  S._spEqDraft = {}; spSyncDirty(); spEqAddClose();
+  toast(`✅ 已儲存：新增 ${res.added} 筆、修改 ${res.updated} 筆`);
+  spReloadSalesBody();
 }
 
 // 勾選品項後，按工具列「登記出貨」：每個勾選品項各用表格裡的「本期出貨數量」，日期用工具列的出貨日
@@ -9542,22 +9729,6 @@ async function spShipSelected() {
   spReloadSalesBody();
 }
 
-async function spAddEquipment() {
-  const projectId  = S._spCtx.projectId;
-  const item       = $('sp-eq-item')?.value?.trim();
-  const qty        = Number($('sp-eq-qty')?.value);
-  const unit       = $('sp-eq-unit')?.value?.trim();
-  const unitPrice  = Number($('sp-eq-unitprice')?.value);
-  if (!item) { toast('❌ 品項為必填'); return; }
-  if (!(qty > 0)) { toast('❌ 數量需大於 0'); return; }
-  if (!(unitPrice >= 0) || $('sp-eq-unitprice')?.value === '') { toast('❌ 單價為必填'); return; }
-  const amount = Math.round(qty * unitPrice);
-  const res = await callGAS({ action:'saveSalesEquipment', lineId:S.user?.lineId??'', isNew:true,
-    projectId, item, spec:'', qty, unit, unitPrice, amount });
-  if (res.success) { toast('✅ 已新增品項'); spReloadSalesBody(); }
-  else toast('❌ ' + (res.error||'新增失敗'));
-}
-
 async function spDeleteEquipment(id) {
   const ok = await showConfirm('確定要刪除這個設備品項嗎？', { title:'🗑 刪除品項', okLabel:'刪除', okClass:'btn-danger' });
   if (!ok) return;
@@ -9579,7 +9750,7 @@ function spRenderEngineeringItemsBlock() {
   const tdr = 'style="padding:6px 8px;font-size:13px;vertical-align:middle;text-align:right;white-space:nowrap" class="mono"';
   const tdrx = x => `style="padding:6px 8px;font-size:13px;vertical-align:middle;text-align:right;white-space:nowrap;${x}" class="mono"`;
   const inpS = 'padding:4px 6px;font-size:13px';
-  const rowsHtml = rows.map(r => {
+  const renderEiRow = r => {
     const thisPeriodValue = (r.progress||[]).filter(p=>String(p.periodIndex)===String(periodIndex))
       .reduce((s,x)=>s+(Number(x.value)||0),0);
     const isQty = r.trackBy !== 'percent'; // 舊資料追蹤方式空白＝數量制（與後端 readSalesEngineeringItems 一致）
@@ -9614,7 +9785,8 @@ function spRenderEngineeringItemsBlock() {
       <td ${td}><input type="number" class="inp" id="sp-ei-val-${id}" ${canProgress ? '' : 'disabled placeholder="已完成"'} placeholder="${isQty?'數量':'%'}" min="0" max="${isQty?r.remaining:100}" style="width:84px"></td>
       <td ${td} style="white-space:nowrap">${lock ? '' : `<button class="btn btn-primary btn-sm" id="sp-ei-save-${id}" ${dr ? '' : 'disabled'} onclick="spEiSave('${id}')" title="儲存修改">💾</button> `}<button class="btn btn-danger btn-sm" onclick="spDeleteEngineeringItem('${id}')">🗑</button></td>
     </tr>`;
-  }).join('');
+  };
+  const rowsHtml = spOrderGroups(rows, renderEiRow, h => `<tr><td colspan="10" style="padding:8px 8px 4px;background:var(--surface);border-top:2px solid var(--border)">${h}</td></tr>`);
 
   const { sub, tax } = spCalcTotals('ei');
   const sumRow = (label, val, bold, tid) => `<tr style="border-top:1px solid var(--border)${bold?';background:var(--surface2)':''}">
@@ -9628,46 +9800,126 @@ function spRenderEngineeringItemsBlock() {
     ${sumRow('總計', sub + tax, true, 'sp-ei-tot-all')}
     </tbody></table></div>` : '<div style="color:var(--muted);font-size:13px;margin-bottom:8px">尚無工程項目</div>';
 
-  // 新增工程項目：表格式（比照設備）。數量制：小計＝數量×單價自動算；百分比制（一次性）：隱藏數量／單位／單價，直接填小計
+  // 新增工程項目：可一次填多列，按「儲存全部」一起存（連同上面已修改尚未儲存的工項）。
+  // 數量制：小計＝數量×單價自動算；百分比制（一次性）：隱藏數量／單位／單價，直接填小計
   const addForm = `<div id="sp-ei-add-form" style="display:none;margin-top:8px;overflow-x:auto;background:var(--surface2);border-radius:8px;padding:6px 6px 10px">
     <table style="width:100%;border-collapse:collapse;min-width:720px"><thead><tr>
-      <th ${th}>工項 *</th><th ${th}>計價方式</th><th ${thr} class="sp-ei-q">數量 *</th><th ${th} class="sp-ei-q">單位</th><th ${thr} class="sp-ei-q">單價 *</th><th ${thr}>比例</th><th ${thr}>小計</th><th></th></tr></thead>
-      <tbody><tr>
-        <td ${td}><input class="inp" id="sp-ei-item" style="min-width:160px"></td>
-        <td ${td}><select class="inp" id="sp-ei-trackby" onchange="spEiAddToggle()"><option value="qty">數量制</option><option value="percent">百分比制（一次性）</option></select></td>
-        <td ${td} class="sp-ei-q"><input type="number" class="inp" id="sp-ei-qty" min="0" style="width:84px;text-align:right" oninput="spEiCalc()"></td>
-        <td ${td} class="sp-ei-q"><input class="inp" id="sp-ei-unit" style="width:70px"></td>
-        <td ${td} class="sp-ei-q"><input type="number" class="inp" id="sp-ei-unitprice" min="0" style="width:110px;text-align:right" oninput="spEiCalc()"></td>
-      <td ${tdr}><span id="sp-ei-newratio">—</span></td>
-        <td ${tdr}><span id="sp-ei-subtotal">0</span><input type="number" class="inp" id="sp-ei-amount" oninput="spEiNewRatio()" min="0" style="display:none;width:120px;text-align:right"></td>
-        <td ${td}><button class="btn btn-primary btn-sm" onclick="spAddEngineeringItem()">儲存</button> <button class="btn btn-ghost btn-sm" onclick="$('sp-ei-add-form').style.display='none'">取消</button></td>
-      </tr></tbody></table></div>`;
+      <th ${th}>工項 *</th><th ${th}>計價方式</th><th ${thr}>數量 *</th><th ${th}>單位</th><th ${thr}>單價 *</th><th ${thr}>比例</th><th ${thr}>小計</th><th></th></tr></thead>
+      <tbody id="sp-ei-add-body"></tbody></table>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;padding-left:4px">
+      <button class="btn btn-ghost btn-sm" onclick="spEiAddRow()">➕ 再加一列</button>
+      <button class="btn btn-primary btn-sm" onclick="spEiSaveAll()">💾 儲存全部</button>
+      <button class="btn btn-ghost btn-sm" onclick="spEiAddClose()">取消</button>
+    </div></div>`;
 
   return `<div style="margin-bottom:18px">
     <div style="font-weight:700;font-size:13px;color:var(--muted);margin-bottom:8px">🔧 工程項目明細</div>
     ${table}
     ${addForm}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-      <button class="btn btn-ghost btn-sm" onclick="$('sp-ei-add-form').style.display='block'">➕ 新增工程項目</button>
+      <button class="btn btn-ghost btn-sm" onclick="spEiAddOpen()">➕ 新增工程項目</button>
+      <button class="btn btn-primary btn-sm" id="sp-ei-saveall-btn" style="display:${Object.keys(S._spEiDraft || {}).length ? '' : 'none'}" onclick="spEiSaveAll()">💾 儲存全部修改（${Object.keys(S._spEiDraft || {}).length}）</button>
     </div>
   </div>`;
 }
 
-function spEiAddToggle() {
-  const isQty = $('sp-ei-trackby')?.value === 'qty';
-  document.querySelectorAll('#sp-ei-add-form .sp-ei-q').forEach(el => { el.style.visibility = isQty ? '' : 'hidden'; });
-  $('sp-ei-subtotal').style.display = isQty ? '' : 'none';
-  $('sp-ei-amount').style.display   = isQty ? 'none' : '';
-  spEiNewRatio();
+// ── 新增工程項目（多列）＋儲存全部 ──
+function spEiSaveAllBtn() {
+  const btn = $('sp-ei-saveall-btn'); if (!btn) return;
+  const n = Object.keys(S._spEiDraft || {}).length;
+  btn.style.display = n ? '' : 'none';
+  btn.textContent = `💾 儲存全部修改（${n}）`;
 }
-function spEiNewRatio() {
-  const el = $('sp-ei-newratio'); if (!el) return;
-  const a = Number($('sp-ei-amount')?.value) || 0;
-  el.textContent = $('sp-ei-trackby')?.value === 'percent' && a ? eiRatioText(a, spEiTotal() + a) : '—';
+function spEiAddOpen() {
+  $('sp-ei-add-form').style.display = 'block';
+  if (!$('sp-ei-add-body').children.length) spEiAddRow();
 }
-function spEiCalc() {
-  const q = Number($('sp-ei-qty')?.value) || 0, u = Number($('sp-ei-unitprice')?.value) || 0;
-  const el = $('sp-ei-subtotal'); if (el) el.textContent = Math.round(q * u).toLocaleString();
+function spEiAddClose() { $('sp-ei-add-form').style.display = 'none'; $('sp-ei-add-body').innerHTML = ''; }
+function spEiAddRow() {
+  const n = S._spEiNewN = (S._spEiNewN || 0) + 1;
+  const td = 'style="padding:6px 8px;font-size:13px;vertical-align:middle"';
+  const tdr = 'style="padding:6px 8px;font-size:13px;vertical-align:middle;text-align:right;white-space:nowrap" class="mono"';
+  const tr = document.createElement('tr');
+  tr.className = 'sp-ei-new-row'; tr.dataset.n = n;
+  tr.innerHTML = `
+    <td ${td}><input class="inp" data-f="item" style="min-width:160px"></td>
+    <td ${td}><select class="inp" data-f="trackBy" onchange="spEiNewToggle(${n})"><option value="qty">數量制</option><option value="percent">百分比制（一次性）</option></select></td>
+    <td ${td} class="q"><input type="number" class="inp" data-f="qty" min="0" style="width:84px;text-align:right" oninput="spEiNewCalc()"></td>
+    <td ${td} class="q"><input class="inp" data-f="unit" style="width:70px"></td>
+    <td ${td} class="q"><input type="number" class="inp" data-f="unitPrice" style="width:110px;text-align:right" oninput="spEiNewCalc()"></td>
+    <td ${tdr} data-f="ratio">—</td>
+    <td ${tdr}><span data-f="sub">0</span><input type="number" class="inp" data-f="amount" style="display:none;width:120px;text-align:right" oninput="spEiNewCalc()"></td>
+    <td ${td}><button class="btn btn-ghost btn-sm btn-icon" title="移除這列" onclick="this.closest('tr').remove();spEiNewCalc()">🗑</button></td>`;
+  $('sp-ei-add-body').appendChild(tr);
+}
+function spEiNewToggle(n) {
+  const tr = document.querySelector(`.sp-ei-new-row[data-n="${n}"]`); if (!tr) return;
+  const isQty = tr.querySelector('[data-f=trackBy]').value === 'qty';
+  tr.querySelectorAll('td.q').forEach(el => { el.style.visibility = isQty ? '' : 'hidden'; });
+  tr.querySelector('[data-f=sub]').style.display = isQty ? '' : 'none';
+  tr.querySelector('[data-f=amount]').style.display = isQty ? 'none' : '';
+  spEiNewCalc();
+}
+// 重算每列小計與比例（比例＝該列小計 ÷（既有工程項目總小計＋這次新增各列小計））
+function spEiNewCalc() {
+  const rowsEl = [...document.querySelectorAll('#sp-ei-add-body .sp-ei-new-row')];
+  const subs = rowsEl.map(tr => {
+    const g = f => tr.querySelector(`[data-f=${f}]`);
+    const isQty = g('trackBy').value === 'qty';
+    const sub = isQty ? Math.round((Number(g('qty').value) || 0) * (Number(g('unitPrice').value) || 0)) : (Number(g('amount').value) || 0);
+    g('sub').textContent = sub.toLocaleString();
+    return sub;
+  });
+  const total = spEiTotal() + subs.reduce((t, x) => t + x, 0);
+  rowsEl.forEach((tr, i) => {
+    tr.querySelector('[data-f=ratio]').textContent = tr.querySelector('[data-f=trackBy]').value === 'percent' && subs[i] ? eiRatioText(subs[i], total) : '—';
+  });
+}
+// 一次儲存：新增的列（整列空白者略過）＋已修改未儲存的既有工項；有任何一筆不合格整批不存
+async function spEiSaveAll() {
+  const projectId = S._spCtx.projectId;
+  const newItems = [], newLabels = [];
+  const rowsEl = [...document.querySelectorAll('#sp-ei-add-body .sp-ei-new-row')];
+  for (let i = 0; i < rowsEl.length; i++) {
+    const g = f => rowsEl[i].querySelector(`[data-f=${f}]`).value;
+    const item = g('item').trim(), trackBy = g('trackBy'), qtyS = g('qty'), unit = g('unit').trim(), upS = g('unitPrice'), amS = g('amount');
+    if (!item && !qtyS && !upS && !amS) continue; // 整列空白略過
+    if (!item) { toast(`❌ 新增第 ${i + 1} 列：工項名稱為必填`); return; }
+    if (trackBy === 'qty') {
+      const qty = Number(qtyS), unitPrice = Number(upS);
+      if (!(qty > 0)) { toast(`❌ 「${item}」數量需大於 0`); return; }
+      if (upS === '' || badAmt({ item, unitPrice, amount: unitPrice })) { toast(`❌ 「${item}」單價為必填（折扣列需為負數）`); return; }
+      const amount = Math.round(qty * unitPrice);
+      newItems.push({ item, trackBy, qty, unit, unitPrice, amount });
+      newLabels.push(`＋ ${item} × ${qty}${unit}　小計 ${amount.toLocaleString()}`);
+    } else {
+      const amount = Number(amS);
+      if (amS === '' || !(isDiscName(item) ? amount < 0 : amount > 0)) { toast(`❌ 「${item}」小計需大於 0（折扣列需為負數）`); return; }
+      newItems.push({ item, trackBy, qty: 0, unit: '', unitPrice: amount, amount }); // 一次性＝1式，單價＝小計
+      newLabels.push(`＋ ${item}（一次性）小計 ${amount.toLocaleString()}`);
+    }
+  }
+  const updates = [], updLabels = [];
+  for (const id of Object.keys(S._spEiDraft || {})) {
+    const r = (S._spEngItems || []).find(x => x.id === id), dr = S._spEiDraft[id]; if (!r || !dr) continue;
+    const isPct = r.trackBy === 'percent';
+    const item = String(dr.item || '').trim(), qty = Number(dr.qty), unitPrice = Number(dr.unitPrice);
+    if (!item) { toast('❌ 有工項名稱被清空，請補上'); return; }
+    if (!isPct && !(qty > 0)) { toast(`❌ 「${item}」數量需大於 0`); return; }
+    if (!isPct && badAmt({ item, unitPrice, amount: unitPrice })) { toast(`❌ 「${item}」單價需為非負數（折扣列需為負數）`); return; }
+    const amount = spDraftAmount(r, dr);
+    if (isPct && !(isDiscName(item) ? amount < 0 : amount > 0)) { toast(`❌ 「${item}」小計需大於 0（折扣列需為負數）`); return; }
+    updates.push({ id, item, trackBy: r.trackBy, qty: isPct ? 0 : qty, unit: isPct ? '' : r.unit, unitPrice: isPct ? amount : unitPrice, amount });
+    updLabels.push(isPct ? `✎ ${item}（一次性）小計 ${amount.toLocaleString()}` : `✎ ${item} × ${qty}${r.unit || ''}　小計 ${amount.toLocaleString()}`);
+  }
+  if (!newItems.length && !updates.length) { toast('沒有需要儲存的內容'); return; }
+  if (!await showConfirm(`確定一次儲存 ${newItems.length} 筆新增、${updates.length} 筆修改？\n${[...newLabels, ...updLabels].map(esc).join('\n')}`,
+    { title: '💾 儲存全部工程項目', okLabel: '全部儲存', okClass: 'btn-primary' })) return;
+  const res = await callGAS({ action: 'saveSalesEngineeringItemBatch', lineId: S.user?.lineId ?? '', projectId, newItems, updates }, 60000);
+  if (!res.success) { toast('❌ ' + (res.error || '儲存失敗')); return; }
+  S._spEiDraft = {}; spSyncDirty(); spEiAddClose();
+  toast(`✅ 已儲存：新增 ${res.added} 筆、修改 ${res.updated} 筆`);
+  spReloadSalesBody();
 }
 
 // 勾選工程項目後，按工具列「登記本期進度」：每個勾選工項各用表格裡的「本期完成」（數量制＝數量、百分比制＝%），掛到目前選的收款期別
@@ -9696,27 +9948,6 @@ async function spProgressSelected() {
   spReloadSalesBody();
 }
 
-async function spAddEngineeringItem() {
-  const projectId = S._spCtx.projectId;
-  const item      = $('sp-ei-item')?.value?.trim();
-  const trackBy   = $('sp-ei-trackby')?.value || 'qty';
-  if (!item) { toast('❌ 工項名稱為必填'); return; }
-  let payload;
-  if (trackBy === 'qty') {
-    const qty = Number($('sp-ei-qty')?.value), unit = $('sp-ei-unit')?.value?.trim(), unitPrice = Number($('sp-ei-unitprice')?.value);
-    if (!(qty > 0)) { toast('❌ 數量需大於 0'); return; }
-    if (!(unitPrice >= 0) || $('sp-ei-unitprice')?.value === '') { toast('❌ 單價為必填'); return; }
-    payload = { qty, unit, unitPrice, amount: Math.round(qty * unitPrice) };
-  } else {
-    const amount = Number($('sp-ei-amount')?.value);
-    if (!(amount > 0)) { toast('❌ 小計需大於 0'); return; }
-    payload = { qty: 0, unit: '', unitPrice: amount, amount }; // 一次性＝1式，單價＝小計
-  }
-  const res = await callGAS({ action:'saveSalesEngineeringItem', lineId:S.user?.lineId??'', isNew:true, projectId, item, trackBy, ...payload });
-  if (res.success) { toast('✅ 已新增工項'); spReloadSalesBody(); }
-  else toast('❌ ' + (res.error||'新增失敗'));
-}
-
 async function spDeleteEngineeringItem(id) {
   const ok = await showConfirm('確定要刪除這個工程項目嗎？', { title:'🗑 刪除工項', okLabel:'刪除', okClass:'btn-danger' });
   if (!ok) return;
@@ -9731,66 +9962,129 @@ function spRenderStageBlock() {
   const c = (p?.client||[])[periodIndex];
   const defaultContractAmt = Number(c?.amount) || 0;
   const stages = (S._spStages||[]).filter(s => String(s.clientPeriodIdx) === String(periodIndex)).filter(s => !(S._spHideOrdered && spIsOrdered(s)));
-  const rowsHtml = stages.map(s => {
-    const expected  = Math.round((Number(s.contractAmount)||0) * (Number(s.percent)||0) / 100);
-    const mismatch  = Math.abs(expected - (Number(s.amount)||0)) > 1;
+  const renderStageCard = s => {
     const invoiceHtml = s.invoiceStatus === '未申請'
       ? `<button class="btn btn-ghost btn-sm" onclick="spRequestInvoice('project','${s.id}')">🧾 申請開立發票</button>`
       : `<span class="badge ${s.invoiceStatus==='已開立'?'bd-green':'bd-orange'}">${esc(s.invoiceStatus)}${s.invoiceNo?' '+esc(s.invoiceNo):''}</span>` +
         (s.invoicePdfUrl ? `<a href="${esc(s.invoicePdfUrl)}" target="_blank" class="btn btn-ghost btn-sm">📄 開立發票申請單PDF</a>` : '');
-    return `<div style="padding:10px;background:var(--surface2);border-radius:8px;margin-bottom:8px">
+    return `<div id="sp-stage-card-${s.id}" style="padding:10px;background:var(--surface2);border-radius:8px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px">
         <span style="font-weight:700"><input type="checkbox" class="sp-st-chk" value="${esc(s.id)}" style="margin-right:6px">${esc(s.stageLabel)} ${spOrderBadge(s)}</span>
         <span style="font-size:12px;color:var(--muted)">合約原始金額 $${(Number(s.contractAmount)||0).toLocaleString()}</span>
       </div>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px">
-        <input type="number" class="inp" id="sp-stage-pct-${s.id}" value="${s.percent}" style="width:80px" min="0" max="100">%
-        <input type="number" class="inp" id="sp-stage-amt-${s.id}" value="${s.amount}" style="width:130px" min="0">
+        <input type="number" class="inp" id="sp-stage-pct-${s.id}" value="${s.percent}" style="width:80px" min="0" max="100" oninput="spStDirtyRefresh()">%
+        <input type="number" class="inp" id="sp-stage-amt-${s.id}" value="${s.amount}" style="width:130px" min="0" oninput="spStDirtyRefresh()">
         <button class="btn btn-primary btn-sm" onclick="spUpdateStage('${s.id}')">💾 更新認列</button>
         <button class="btn btn-secondary btn-sm" onclick="spApplyEngineeringSuggestion('${s.id}')">🔢 套用工項進度試算</button>
       </div>
       <div id="sp-stage-suggest-${s.id}" style="font-size:12px;color:var(--muted);margin-top:4px"></div>
-      ${mismatch ? `<div style="margin-top:6px">
-        <input class="inp" id="sp-stage-reason-${s.id}" placeholder="金額與合約試算不同，請說明覆寫原因" style="font-size:12px">
-      </div>` : ''}
+      <div id="sp-stage-reasonbox-${s.id}" style="margin-top:6px;display:none">
+        <input class="inp" id="sp-stage-reason-${s.id}" value="${esc(s.overrideReason || '')}" placeholder="金額與合約試算不同，請說明覆寫原因" style="font-size:12px">
+      </div>
       ${s.overrideReason ? `<div style="font-size:12px;color:var(--muted);margin-top:4px">覆寫原因：${esc(s.overrideReason)}</div>` : ''}
       <div style="margin-top:8px;display:flex;gap:6px;align-items:center">
         ${invoiceHtml}
         <button class="btn btn-danger btn-sm" onclick="spDeleteStage('${s.id}')">🗑</button>
       </div>
     </div>`;
-  }).join('');
+  };
+  const rowsHtml = spOrderGroups(stages, renderStageCard, h => `<div style="margin:10px 0 6px">${h}</div>`);
+
+  // 新增認列項目：可一次填多列，按「儲存全部」一起存（連同上面已修改尚未更新的認列）
+  const th = 'style="white-space:nowrap;text-align:left;padding:6px 8px;font-size:12px;color:var(--muted);font-weight:700"';
+  const addForm = `<div id="sp-stage-add-form" style="display:none;overflow-x:auto;background:var(--surface2);border-radius:8px;padding:6px 6px 10px;margin-top:6px">
+    <table style="width:100%;border-collapse:collapse;min-width:640px"><thead><tr>
+      <th ${th}>期別標籤 *</th><th ${th}>合約原始金額</th><th ${th}>本期認列 % *</th><th ${th}>本期認列金額 *</th><th></th></tr></thead>
+      <tbody id="sp-stage-add-body" data-contract="${defaultContractAmt}"></tbody></table>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;padding-left:4px">
+      <button class="btn btn-ghost btn-sm" onclick="spStAddRow()">➕ 再加一列</button>
+      <button class="btn btn-primary btn-sm" onclick="spStSaveAll()">💾 儲存全部</button>
+      <button class="btn btn-ghost btn-sm" onclick="spStAddClose()">取消</button>
+    </div></div>`;
 
   return `<div>
     <div style="font-weight:700;font-size:13px;color:var(--muted);margin-bottom:8px">🏗 工程銷貨（本期費用％）</div>
     ${rowsHtml || '<div style="color:var(--muted);font-size:13px;margin-bottom:8px">此期款尚無工程認列項目</div>'}
-    <div id="sp-stage-add-form" style="display:none;padding:10px;background:var(--surface2);border-radius:8px;margin-top:6px">
-      <input class="inp" id="sp-stage-label" placeholder="期別標籤 *" style="margin-bottom:8px">
-      <div class="fg2" style="margin-bottom:8px">
-        <input type="number" class="inp" id="sp-stage-contract" placeholder="合約原始金額" value="${defaultContractAmt}">
-        <input type="number" class="inp" id="sp-stage-newpct" placeholder="本期認列% *" value="100">
-      </div>
-      <input type="number" class="inp" id="sp-stage-newamt" placeholder="本期認列金額 *" value="${defaultContractAmt}" style="margin-bottom:8px">
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-primary btn-sm" onclick="spAddStage()">儲存</button>
-        <button class="btn btn-ghost btn-sm" onclick="$('sp-stage-add-form').style.display='none'">取消</button>
-      </div>
+    ${addForm}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+      <button class="btn btn-ghost btn-sm" onclick="spStAddOpen()">➕ 新增工程認列項目</button>
+      <button class="btn btn-primary btn-sm" id="sp-st-saveall-btn" style="display:none" onclick="spStSaveAll()">💾 儲存全部認列</button>
     </div>
-    <button class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="$('sp-stage-add-form').style.display='block'">➕ 新增工程認列項目</button>
   </div>`;
 }
 
-async function spAddStage() {
+// ── 工程認列：已修改未儲存的卡片＋新增多列，一次儲存 ──
+const spStPeriodStages = () => (S._spStages || []).filter(s => String(s.clientPeriodIdx) === String(S._spCtx.periodIndex));
+function spStDirtyList() {
+  const out = [];
+  spStPeriodStages().forEach(s => {
+    const pe = $(`sp-stage-pct-${s.id}`), ae = $(`sp-stage-amt-${s.id}`); if (!pe || !ae) return;
+    const percent = Number(pe.value) || 0, amount = Number(ae.value) || 0;
+    if (percent !== (Number(s.percent) || 0) || amount !== (Number(s.amount) || 0)) out.push({ s, percent, amount });
+  });
+  return out;
+}
+function spStDirtyRefresh() {
+  const dirtyIds = new Set();
+  spStDirtyList().forEach(d => dirtyIds.add(d.s.id));
+  spStPeriodStages().forEach(s => {
+    const card = $(`sp-stage-card-${s.id}`); if (!card) return;
+    const percent = Number($(`sp-stage-pct-${s.id}`).value) || 0, amount = Number($(`sp-stage-amt-${s.id}`).value) || 0;
+    const mismatch = Math.abs(Math.round((Number(s.contractAmount) || 0) * percent / 100) - amount) > 1;
+    const box = $(`sp-stage-reasonbox-${s.id}`); if (box) box.style.display = mismatch ? '' : 'none';
+    card.style.outline = dirtyIds.has(s.id) ? '2px solid rgba(194,65,12,.45)' : '';
+  });
+  const btn = $('sp-st-saveall-btn');
+  if (btn) { btn.style.display = dirtyIds.size ? '' : 'none'; btn.textContent = `💾 儲存全部認列（${dirtyIds.size}）`; }
+  spSyncDirty();
+}
+function spStAddOpen() {
+  $('sp-stage-add-form').style.display = 'block';
+  if (!$('sp-stage-add-body').children.length) spStAddRow();
+}
+function spStAddClose() { $('sp-stage-add-form').style.display = 'none'; $('sp-stage-add-body').innerHTML = ''; }
+function spStAddRow() {
+  const def = Number($('sp-stage-add-body').dataset.contract) || 0;
+  const td = 'style="padding:6px 8px;font-size:13px;vertical-align:middle"';
+  const tr = document.createElement('tr');
+  tr.className = 'sp-st-new-row';
+  tr.innerHTML = `
+    <td ${td}><input class="inp" data-f="label" style="min-width:150px"></td>
+    <td ${td}><input type="number" class="inp" data-f="contract" min="0" value="${def}" style="width:130px"></td>
+    <td ${td}><input type="number" class="inp" data-f="percent" min="0" value="100" style="width:90px"></td>
+    <td ${td}><input type="number" class="inp" data-f="amount" min="0" value="${def}" style="width:130px"></td>
+    <td ${td}><button class="btn btn-ghost btn-sm btn-icon" title="移除這列" onclick="this.closest('tr').remove()">🗑</button></td>`;
+  $('sp-stage-add-body').appendChild(tr);
+}
+async function spStSaveAll() {
   const { projectId, periodIndex } = S._spCtx;
-  const stageLabel     = $('sp-stage-label')?.value?.trim();
-  const contractAmount = Number($('sp-stage-contract')?.value);
-  const percent        = Number($('sp-stage-newpct')?.value);
-  const amount         = Number($('sp-stage-newamt')?.value);
-  if (!stageLabel) { toast('❌ 期別標籤為必填'); return; }
-  const res = await callGAS({ action:'saveSalesProjectStage', lineId:S.user?.lineId??'', isNew:true,
-    projectId, stageLabel, clientPeriodIdx:periodIndex, contractAmount, percent, amount });
-  if (res.success) { toast('✅ 已新增工程認列項目'); spReloadSalesBody(); }
-  else toast('❌ ' + (res.error||'新增失敗'));
+  const newItems = [], labels = [];
+  const rowsEl = [...document.querySelectorAll('#sp-stage-add-body .sp-st-new-row')];
+  for (let i = 0; i < rowsEl.length; i++) {
+    const g = f => rowsEl[i].querySelector(`[data-f=${f}]`).value;
+    const stageLabel = g('label').trim();
+    if (!stageLabel) { if (rowsEl.length === 1 || g('amount') !== g('contract')) { /* 空白標籤視為略過，但有填金額時提醒 */ } continue; }
+    const contractAmount = Number(g('contract')), percent = Number(g('percent')), amount = Number(g('amount'));
+    if (!(contractAmount >= 0) || !(amount >= 0)) { toast(`❌ 「${stageLabel}」金額需為非負數`); return; }
+    newItems.push({ stageLabel, contractAmount, percent, amount });
+    labels.push(`＋ ${stageLabel}　${percent}%　認列 ${amount.toLocaleString()}`);
+  }
+  const updates = [];
+  for (const d of spStDirtyList()) {
+    const reason = ($(`sp-stage-reason-${d.s.id}`)?.value || '').trim();
+    const mismatch = Math.abs(Math.round((Number(d.s.contractAmount) || 0) * d.percent / 100) - d.amount) > 1;
+    if (mismatch && !reason) { toast(`❌ 「${d.s.stageLabel}」金額與合約試算不同，請填寫覆寫原因`); $(`sp-stage-reason-${d.s.id}`)?.focus(); return; }
+    updates.push({ id: d.s.id, percent: d.percent, amount: d.amount, overrideReason: reason });
+    labels.push(`✎ ${d.s.stageLabel}　${d.percent}%　認列 ${d.amount.toLocaleString()}`);
+  }
+  if (!newItems.length && !updates.length) { toast('沒有需要儲存的內容'); return; }
+  if (!await showConfirm(`確定一次儲存 ${newItems.length} 筆新增、${updates.length} 筆修改？\n${labels.map(esc).join('\n')}${updates.length ? '\n\n修改的認列會重新產生對應傳票。' : ''}`,
+    { title: '💾 儲存全部工程認列', okLabel: '全部儲存', okClass: 'btn-primary' })) return;
+  const res = await callGAS({ action: 'saveSalesStageBatch', lineId: S.user?.lineId ?? '', projectId, clientPeriodIdx: periodIndex, newItems, updates }, 60000);
+  if (!res.success) { toast('❌ ' + (res.error || '儲存失敗')); return; }
+  toast(`✅ 已儲存：新增 ${res.added} 筆、修改 ${res.updated} 筆`);
+  spReloadSalesBody();
 }
 
 async function spUpdateStage(id) {
@@ -9824,6 +10118,7 @@ async function spApplyEngineeringSuggestion(id) {
   const suggestedAmount = Math.round(contractAmount * res.percent / 100);
   $(`sp-stage-pct-${id}`).value = res.percent;
   $(`sp-stage-amt-${id}`).value = suggestedAmount;
+  spStDirtyRefresh();
   if (box) box.textContent = `依工項進度：本期完成 $${res.periodAmount.toLocaleString()} ／ 工程總金額 $${res.totalAmount.toLocaleString()} ＝ ${res.percent}%，已帶入上方欄位，請確認後按「更新認列」`;
 }
 
@@ -9844,20 +10139,29 @@ async function spRequestInvoice(type, id) {
     </div>
   </div>`;
   document.body.appendChild(wrap);
+  // 帳號E：預帶申請部門、收件資訊（業主聯絡人／電話／Email／地址）；寄送方式沿用本專案上次填的
+  const d = await spLoadExportDefaults(S._spCtx?.projectId, S._spCtx?.periodIndex);
+  const setIf = (id, v) => { const el = $(id); if (el && !el.value && v) el.value = v; };
+  setIf('sp-inv-dept', d.deptName);
+  try { setIf('sp-inv-method', localStorage.getItem('exportSendMethod_' + S._spCtx?.projectId) || ''); } catch (_) {}
+  setIf('sp-inv-recipient', [d.contact, d.phone, d.email, d.address].filter(Boolean).join(' / '));
 }
 
 async function spConfirmRequestInvoice(type, id) {
   const applyDept     = $('sp-inv-dept')?.value?.trim();
   const sendMethod    = $('sp-inv-method')?.value?.trim();
   const recipientInfo = $('sp-inv-recipient')?.value?.trim();
+  if (sendMethod) { try { localStorage.setItem('exportSendMethod_' + S._spCtx?.projectId, sendMethod); } catch (_) {} }
   const res = await callGAS({ action:'requestSalesInvoice', lineId:S.user?.lineId??'', type, id, applyDept, sendMethod, recipientInfo });
   $('_spInvoiceWrap')?.remove();
   if (res.success) { toast('✅ 已送出發票申請'); spReloadSalesBody(); }
   else toast('❌ ' + (res.error||'申請失敗'));
 }
 
+
 // ── 協力廠商端「待收發票/已收發票」badge 點擊 → 編輯收發票狀態（儲存值 invReceived 不變） ─────────
 // item13: 預設空白，加重置按鈕
+function pjInvInfoShort(c, n) { const t = pjInvInfo(c); n = n || 18; return t.length > n ? t.slice(0, n) + '…' : t; }
 function pjEditVendorInv(projectId, vendorIndex, periodIndex) {
   const p = ProjectStore.find(projectId);
   if (!p) return;
@@ -9871,20 +10175,24 @@ function pjEditVendorInv(projectId, vendorIndex, periodIndex) {
     fields: [
       { id:'inv-status', label:'收發票狀態', type:'select',
         options:['待收發票','已收發票'], value: c.invReceived?'已收發票':'待收發票' },
-      { id:'inv-date', label:'收發票日期', type:'date', value: c.invReceivedDate||'' },
+      // 帳號F：原「收發票日期」改為單行文字「發票資訊」（日期／發票號碼／金額，格式自由）；舊資料只有日期時預填舊日期
+      { id:'inv-info', label:'發票資訊', type:'textclear', value: pjInvInfo(c), maxlength: 100,
+        placeholder:'例：1014/FE04109299/48200（日期／發票號碼／金額）' },
     ],
     onSave: async (vals) => {
       const willReceived = vals['inv-status'] === '已收發票';
-      if (willReceived && !vals['inv-date']) {
-        toast('❌ 已收發票時，收發票日期為必填');
+      const info = String(vals['inv-info'] || '').trim();
+      if (willReceived && !info) {
+        toast('❌ 已收發票時，發票資訊為必填');
         return false;
       }
-      const snapshot = { invReceived: c.invReceived, invReceivedDate: c.invReceivedDate };
-      c.invReceived     = willReceived;
-      c.invReceivedDate = c.invReceived ? (vals['inv-date'] || '') : '';
+      if (info.length > 100) { toast('❌ 發票資訊最多 100 字'); return false; }
+      const snapshot = { invReceived: c.invReceived, invInfo: c.invInfo };
+      c.invReceived = willReceived;
+      c.invInfo     = c.invReceived ? info : ''; // 待收發票時清空；invReceivedDate 不再更新（舊值保留）
       const res = await callGAS({ action:'updateProjectPeriod', lineId: S.user?.lineId ?? '',
         id:p.id, target:'vendor', vendorIndex:vi, periodIndex:pj,
-        fields:{ invReceived:c.invReceived, invReceivedDate:c.invReceivedDate } });
+        fields:{ invReceived:c.invReceived, invInfo:c.invInfo } });
       if (res.success) {
         // 儲存後此協力廠商區塊應保持展開，方便使用者直接看到 badge 更新（item9）
         S._vendorExpand = S._vendorExpand || {};
@@ -10001,6 +10309,17 @@ function showInlineEdit({ title, fields, onSave, extraActions }) {
             style="flex:1" onchange="ieRefreshClearBtn('${f.id}')">
           <button class="btn btn-ghost btn-sm" id="ie-clear-${f.id}" style="padding:4px 8px;flex-shrink:0;
             display:${f.value?'inline-flex':'none'}" title="清除日期" onclick="ieClearDateField('${f.id}')">✕</button>
+        </div>
+      </div>`;
+    }
+    if (f.type === 'textclear') { // 帳號F：單行文字＋✕ 重置鈕（可帶 placeholder／maxlength）；沿用 date 欄位的 ✕ 邏輯
+      return `<div style="margin-bottom:10px">
+        <label class="lbl">${f.label}</label>
+        <div style="display:flex;align-items:center;gap:4px">
+          <input type="text" class="inp" id="ie-${f.id}" value="${esc(f.value||'')}" style="flex:1"
+            ${f.maxlength ? `maxlength="${Number(f.maxlength)}"` : ''} placeholder="${esc(f.placeholder||'')}" oninput="ieRefreshClearBtn('${f.id}')">
+          <button class="btn btn-ghost btn-sm" id="ie-clear-${f.id}" style="padding:4px 8px;flex-shrink:0;
+            display:${f.value?'inline-flex':'none'}" title="清除" onclick="ieClearDateField('${f.id}')">✕</button>
         </div>
       </div>`;
     }
@@ -10202,7 +10521,7 @@ window.addEventListener('beforeunload', e => { if (finHasDirty()) { e.preventDef
 // 3-3: 待收發票可點 → 沿用 pjEditVendorInv；該函式存檔後只重繪專案看板，這裡在呼叫端監看收票欄位變化，變了就重繪財務列表
 function finEditVendorInv(pid, vi, pj) {
   const getC = () => ((ProjectStore.find(pid)?.vendors||[])[vi]?.periods||[])[pj];
-  const sig  = () => { const c = getC(); return c ? `${c.invReceived}|${c.invReceivedDate||''}` : ''; };
+  const sig  = () => { const c = getC(); return c ? `${c.invReceived}|${c.invInfo||''}|${c.invReceivedDate||''}` : ''; };
   let last = sig(), closedAt = 0;
   pjEditVendorInv(pid, vi, pj);
   const t0 = Date.now();
@@ -10219,10 +10538,13 @@ function renderFinanceInvoice() {
   const tbody = $('fin-inv-body'); if (!tbody) return;
   const showAll = $('fin-show-inv-done')?.checked;
   finRebuildRows(); // 3-5: 每次重繪都以最新 ProjectStore 為準
-  const rows    = (_finRows.invoice ?? []).filter(r => r.c.accepted || r.c.invoiced || r.c.paid);
+  const rows    = (_finRows.invoice ?? []).filter(r => r.c.accepted || r.c.invoiced || r.c.paid || r.c.cashReqAt);
+  // 帳號E：現金收款（沒開發票）的期別，只要收款完成即視為完成，不需開票日期
+  const isCash = c => !!c.cashReqAt && !c.invoiced;
+  const rowDone = c => isCash(c) ? (c.paid && !!c.payDate) : (!!c.invoiceDate && c.invoiced && c.paid && !!c.payDate);
   const isDirtyRow = r => finInvKey(r.proj.id, r.periodIdx) in _finDraft.invoice;
   // 有未儲存草稿的列不被「隱藏已完成」濾掉，免得輸入到一半消失
-  const visible = showAll ? rows : rows.filter(r => isDirtyRow(r) || !(r.c.invoiceDate && r.c.invoiced && r.c.paid && r.c.payDate));
+  const visible = showAll ? rows : rows.filter(r => isDirtyRow(r) || !rowDone(r.c));
 
   if (!visible.length) {
     tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">
@@ -10232,13 +10554,14 @@ function renderFinanceInvoice() {
 
   tbody.innerHTML = visible.map(({ proj:p, periodIdx:j, c }) => {
     const net = Number(c.amount||0) - Number(c.prepayDeduct||0);
-    const invDone = !!c.invoiceDate && c.invoiced && c.paid && !!c.payDate;
+    const invDone = rowDone(c);
+    const cash = isCash(c);
     const payClick = `style="cursor:pointer" onclick="pjEditClientPay('${p.id}',${j})" title="點擊更新收款狀態"`;
     const payBadge = c.paid
       ? `<span class="badge bd-green" ${payClick}>已收款 ✎</span>`
       : c.underReview
         ? `<span class="badge bd-orange" ${payClick}>待查帳 ✎</span>`
-        : (c.accepted || c.invoiced)
+        : (c.accepted || c.invoiced || c.cashReqAt)
           ? `<span class="badge bd-orange" ${payClick}>待收款 ✎</span>`
           : `<span class="badge bd-muted">未收款</span>`;
     const key = finInvKey(p.id, j);
@@ -10259,7 +10582,8 @@ function renderFinanceInvoice() {
       <td>${payBadge}</td>
       <td style="white-space:nowrap">${c.payDate||'—'}</td>
       <td>
-        <div style="display:flex;align-items:center;gap:4px">
+        ${cash ? `<span class="badge bd-blue" title="業主不開發票；${esc(c.cashReqAt)} 已申請現金收款">💵 已申請現金收款</span>${c.cashReqUrl ? ` <a href="${esc(c.cashReqUrl)}" target="_blank" class="btn btn-ghost btn-sm">📄 PDF</a>` : ''}` : ''}
+        <div style="display:${cash ? 'none' : 'flex'};align-items:center;gap:4px">
           <input type="date" class="inp" id="fin-inv-date-${p.id}-${j}" style="font-size:13px;padding:4px 8px;min-width:120px"
             value="${esc(dateVal)}"
             onchange="finInvDraftSet('${p.id}',${j},this.value)"
@@ -10283,16 +10607,22 @@ function renderFinancePayment() {
   finRebuildRows(); // 3-5: 每次重繪都以最新 ProjectStore 為準
   const rows    = (_finRows.payment || []).filter(r => r.c.invReceived || r.c.invAccepted || r.c.vendorPaid);
   const isDirtyRow = r => finPayKey(r.proj.id, r.vendorIdx, r.periodIdx) in _finDraft.payment;
-  const visible = showAll ? rows : rows.filter(r => isDirtyRow(r) || !(r.c.vendorPaid && r.c.invReceived && r.c.invReceivedDate && r.c.vendorPayDate));
+  let visible = showAll ? rows : rows.filter(r => isDirtyRow(r) || !(r.c.vendorPaid && pjVendorDone(r.c)));
+  // 帳號F：搜尋（片段比對，多關鍵字需同時符合）：專案代號／名稱、協力廠商、期次、發票資訊（含舊發票日期）
+  const kws = String($('fin-pay-search')?.value || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (kws.length) visible = visible.filter(r => {
+    const hay = [r.proj.code, r.proj.id, r.proj.name, r.vendor?.name, r.c.label, pjInvInfo(r.c)].join('\n').toLowerCase();
+    return kws.every(k => hay.includes(k));
+  });
 
   if (!visible.length) {
     tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">
-      ${rows.length ? '✅ 全部已完成' : '尚無協力廠商端分期資料'}</td></tr>`;
+      ${kws.length ? '沒有符合搜尋條件的資料' : rows.length ? '✅ 全部已完成' : '尚無協力廠商端分期資料'}</td></tr>`;
     return;
   }
 
   tbody.innerHTML = visible.map(({ proj:p, vendorIdx:vi, vendor:v, periodIdx:pj, c }) => {
-    const allDone = !!c.invReceivedDate && c.invReceived && c.vendorPaid && !!c.vendorPayDate;
+    const allDone = pjVendorDone(c) && c.vendorPaid;
     const invBadge = c.invReceived
       ? `<span class="badge bd-blue">已收發票</span>`
       : (c.invAccepted || c.vendorPaid)
@@ -10309,7 +10639,7 @@ function renderFinancePayment() {
       <td style="white-space:nowrap">${esc(c.label||'—')}</td>
       <td style="font-family:monospace;font-weight:800;white-space:nowrap">$${Number(c.amount||0).toLocaleString()}</td>
       <td>${invBadge}</td>
-      <td style="white-space:nowrap">${c.invReceivedDate||'—'}</td>
+      <td style="white-space:nowrap" ${c.invReceived && pjInvInfo(c) ? `title="${esc(pjInvInfo(c))}"` : ''}>${c.invReceived && pjInvInfo(c) ? esc(pjTrunc(pjInvInfo(c), 24)) : '—'}</td>
       <td>
         <div style="display:flex;align-items:center;gap:4px">
           <input type="date" class="inp" id="fin-pay-date-${p.id}-${vi}-${pj}" style="font-size:13px;padding:4px 8px;min-width:120px"
@@ -10333,6 +10663,11 @@ function renderFinancePayment() {
 // 這裡先做成唯讀清單 + 匯出，之後若要在網頁端直接開單，可以在對應
 // 的 handleSavePurchaseOrder / handleSavePaymentVendor 等既有後端上加表單。
 // ════════════════════════════════════════════════════════════
+// 帳號I：只有「單據維護」（沒有財務專區）者進財務專區：隱藏待開發票／待付款／專案報表／匯出紀錄，只留採購、進貨、付款單、傳票
+function finApplyPermView() {
+  const full = hasFinancePerm();
+  ['fin-inv-card', 'fin-pay-card', 'fin-hist-card', 'fin-export-report-btn'].forEach(id => { const el = $(id); if (el) el.style.display = full ? '' : 'none'; });
+}
 async function loadDocExportLists() {
   const lineId = S.user?.lineId ?? '';
   const [poRes, psRes, payRes, vouRes] = await Promise.all([
@@ -10361,6 +10696,7 @@ function renderPoList() {
     <td style="font-family:monospace;white-space:nowrap">$${r.amount.toLocaleString()}</td>
     <td><span class="badge bd-muted">${esc(r.status)}</span></td>
     <td>
+      <button class="btn btn-ghost btn-sm" onclick="poOpenModal({editId:'${esc(r.id)}'})">✏️ 編輯</button>
       <button class="btn btn-secondary btn-sm" onclick="exportDoc('exportPurchaseOrder',{id:'${esc(r.id)}'})">🖨 匯出</button>
       <button class="btn btn-secondary btn-sm" onclick="vpOpenModal('${esc(r.id)}')">💰 申請付款</button>
     </td>
@@ -10378,7 +10714,8 @@ function renderPsList() {
     <td style="white-space:nowrap">${esc(r.receiveDate)}</td>
     <td style="font-family:monospace;white-space:nowrap">$${r.amount.toLocaleString()}</td>
     <td><span class="badge bd-muted">${esc(r.status)}</span></td>
-    <td><button class="btn btn-secondary btn-sm" onclick="exportDoc('exportPurchaseReceipt',{id:'${esc(r.id)}'})">🖨 匯出</button></td>
+    <td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="psOpenModal('${esc(r.projectId)}','${esc(r.id)}')">✏️ 編輯</button>
+      <button class="btn btn-secondary btn-sm" onclick="exportDoc('exportPurchaseReceipt',{id:'${esc(r.id)}'})">🖨 匯出</button></td>
   </tr>`).join('');
 }
 
@@ -11526,7 +11863,7 @@ async function doStashAll(silent = false) {
 // 財務專區／出勤統計共用：載入 ExportHistory 全部資料，依 labelFilter(附件類型字串) 篩選要顯示的列
 async function loadExportHistoryList(tbodyId, labelFilter) {
   const tbody = $(tbodyId); if (!tbody) return;
-  const res = await callGAS({ action: 'getExportHistory' });
+  const res = await callGAS({ action: 'getExportHistory', lineId: S.user?.lineId ?? '' });
   if (!res.success) { tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--danger);padding:24px">❌ ${esc(res.error||'載入失敗')}</td></tr>`; return; }
   const rows = (res.rows || []).filter(r => labelFilter(r.label));
   if (!rows.length) { tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:24px">尚無匯出紀錄</td></tr>'; return; }
@@ -11544,7 +11881,7 @@ async function loadExportHistory(showToast) {
   const tbody  = $('histTblBody');
   const cntEl  = $('histCnt');
   if (tbody) tbody.innerHTML = loadingRow(3);
-  const res = await callGAS({ action: 'getExportHistory', person, month });
+  const res = await callGAS({ action: 'getExportHistory', person, month, lineId: S.user?.lineId ?? '' });
   if (!res.success) {
     if (tbody) tbody.innerHTML = errorRow(3, '❌ 載入失敗，請點 ☰ 重試');
     if (showToast) toast('❌ 載入失敗：' + (res.error || '未知'));
@@ -12010,10 +12347,10 @@ function _hasDirtyOpenModal() {
 document.addEventListener('input',  _markModalDirtyFromEvent, true);
 document.addEventListener('change', _markModalDirtyFromEvent, true);
 function _markModalDirtyFromEvent(e) {
-  // 動態建立的彈窗（進貨單／傳票／議價單辨識，id 以 _ 開頭）與「文件／銷貨暫存」整頁：改了欄位就記為未存檔
+  // 動態建立的彈窗（進貨單／傳票／議價單辨識，id 以 _ 開頭）與「文件」整頁：改了欄位就記為未存檔
   const dyn = e.target.closest && e.target.closest('.modal-wrap[id^="_"]');
   if (dyn && dyn.id !== '_acctWrap') dyn.dataset.dirty = '1';
-  if (S._detailHost && (S._detailView === 'projDoc' || S._detailView === 'projStaging') && e.target.closest && e.target.closest('#projDetailBody')) S._projPageDirty = true;
+  if (S._detailHost && (S._detailView === 'projDoc') && e.target.closest && e.target.closest('#projDetailBody')) S._projPageDirty = true;
   for (const id of DIRTY_TRACKED_MODALS) {
     const modal = $(id);
     if (modal && modal.classList.contains('open') && modal.contains(e.target)) {
